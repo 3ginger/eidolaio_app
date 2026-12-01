@@ -28,3 +28,12 @@ The API response contract checks can run with a standalone Swift toolchain.
 swiftc Eidola/Models.swift Tests/Contracts.swift -o /tmp/eidola-contracts
 /tmp/eidola-contracts
 ```
+
+## Mac mini build
+
+The manual **iOS simulator** workflow builds Release for the ARM64 iPhone simulator, runs the API contract checks and saves `Eidola-Simulator.zip` as a GitHub Actions artifact. It uses the shared Mac mini queue and requires the repository runner label `eidola-build`. Start it once the workflow is on the default branch and the listener is online.
+
+```sh
+gh workflow run ios-simulator.yml -R 3ginger/eidolaio_app --ref main
+gh run list -R 3ginger/eidolaio_app --workflow ios-simulator.yml --limit 1
+```
