@@ -1,0 +1,313 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		F97F0A2C270C2C6857ED8C8A = {
+			isa = PBXFileReference;
+			path = API.swift;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		6D4259BE1A71C5F40F019B90 = {
+			isa = PBXFileReference;
+			path = Account.swift;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		AF6A1C8A2CD6D771E5D81622 = {
+			isa = PBXFileReference;
+			path = Challenges.swift;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		3515E960B46F5A69AD7C864C = {
+			isa = PBXFileReference;
+			path = Composer.swift;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		B6C1DCBCF63E8FFE41B6BF47 = {
+			isa = PBXFileReference;
+			path = Controls.swift;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		614277B4E7D9BEF746BE47E4 = {
+			isa = PBXFileReference;
+			path = EidolaApp.swift;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		8BF4A28E43F6CF370D3EE1C2 = {
+			isa = PBXFileReference;
+			path = Models.swift;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		6BD25613055A4E6CED158E90 = {
+			isa = PBXFileReference;
+			path = Places.swift;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		CC25578F922569F462D6F28C = {
+			isa = PBXFileReference;
+			path = Posts.swift;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		A4DA2F77F377620BB0BC5E4C = {
+			isa = PBXFileReference;
+			path = Studio.swift;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+		};
+		28AAD1477D5182D66D4B03B3 = {
+			isa = PBXFileReference;
+			path = Assets.xcassets;
+			lastKnownFileType = folder.assetcatalog;
+			sourceTree = "<group>";
+		};
+		F27FEDE2220BCD326AEE3E86 = {
+			isa = PBXGroup;
+			path = Eidola;
+			children = (F97F0A2C270C2C6857ED8C8A, 6D4259BE1A71C5F40F019B90, AF6A1C8A2CD6D771E5D81622, 3515E960B46F5A69AD7C864C, B6C1DCBCF63E8FFE41B6BF47, 614277B4E7D9BEF746BE47E4, 8BF4A28E43F6CF370D3EE1C2, 6BD25613055A4E6CED158E90, CC25578F922569F462D6F28C, A4DA2F77F377620BB0BC5E4C, 28AAD1477D5182D66D4B03B3);
+			sourceTree = "<group>";
+		};
+		7B594B6DB375E1BF3F23CDD6 = {
+			isa = PBXFileReference;
+			path = Info.plist;
+			lastKnownFileType = text.plist.xml;
+			sourceTree = "<group>";
+		};
+		5EC16DF88AAF9FB9BC89E9E2 = {
+			isa = PBXFileReference;
+			path = Eidola.entitlements;
+			lastKnownFileType = text.plist.entitlements;
+			sourceTree = "<group>";
+		};
+		6ED7EFE0FFDEE78D655E5AD6 = {
+			isa = PBXGroup;
+			path = Config;
+			children = (7B594B6DB375E1BF3F23CDD6, 5EC16DF88AAF9FB9BC89E9E2);
+			sourceTree = "<group>";
+		};
+		7D1043473D55BFA90E8530D3 = {
+			isa = PBXFileReference;
+			path = Eidola.app;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		FBDC4F23F93125BBEEAE800C = {
+			isa = PBXGroup;
+			name = Products;
+			children = (7D1043473D55BFA90E8530D3);
+			sourceTree = "<group>";
+		};
+		DC76E9F0C0006E8F919E0C51 = {
+			isa = PBXGroup;
+			children = (F27FEDE2220BCD326AEE3E86, 6ED7EFE0FFDEE78D655E5AD6, FBDC4F23F93125BBEEAE800C);
+			sourceTree = "<group>";
+		};
+		F38DE2358E07B0C3D99164B3 = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/clerk/clerk-ios.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.8.0;
+			};
+		};
+		85CB15ADD202344A0135911C = {
+			isa = XCSwiftPackageProductDependency;
+			package = F38DE2358E07B0C3D99164B3;
+			productName = ClerkKit;
+		};
+		54069E8544BD9490CE645264 = {
+			isa = XCSwiftPackageProductDependency;
+			package = F38DE2358E07B0C3D99164B3;
+			productName = ClerkKitUI;
+		};
+		D2281F6B2CEDC72694F11E83 = {
+			isa = PBXBuildFile;
+			fileRef = F97F0A2C270C2C6857ED8C8A;
+		};
+		35E0A002EC973CD7D9630EE3 = {
+			isa = PBXBuildFile;
+			fileRef = 6D4259BE1A71C5F40F019B90;
+		};
+		2F448F24278C367A27300D48 = {
+			isa = PBXBuildFile;
+			fileRef = AF6A1C8A2CD6D771E5D81622;
+		};
+		6858E485C4558DE1972F97D0 = {
+			isa = PBXBuildFile;
+			fileRef = 3515E960B46F5A69AD7C864C;
+		};
+		08B3A0E097C05437F0ABF78B = {
+			isa = PBXBuildFile;
+			fileRef = B6C1DCBCF63E8FFE41B6BF47;
+		};
+		64279B2766F3EC098C0A5ACC = {
+			isa = PBXBuildFile;
+			fileRef = 614277B4E7D9BEF746BE47E4;
+		};
+		01B3A71CBAFA34FB48138F2D = {
+			isa = PBXBuildFile;
+			fileRef = 8BF4A28E43F6CF370D3EE1C2;
+		};
+		E5235FA9CF4E84AE8FDA8B2E = {
+			isa = PBXBuildFile;
+			fileRef = 6BD25613055A4E6CED158E90;
+		};
+		B5D643568ED97F7112E9DEA8 = {
+			isa = PBXBuildFile;
+			fileRef = CC25578F922569F462D6F28C;
+		};
+		5039D9CBEC4ACEA1136A27D2 = {
+			isa = PBXBuildFile;
+			fileRef = A4DA2F77F377620BB0BC5E4C;
+		};
+		2EB56BE3C2D93CDAB0C52E67 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (D2281F6B2CEDC72694F11E83, 35E0A002EC973CD7D9630EE3, 2F448F24278C367A27300D48, 6858E485C4558DE1972F97D0, 08B3A0E097C05437F0ABF78B, 64279B2766F3EC098C0A5ACC, 01B3A71CBAFA34FB48138F2D, E5235FA9CF4E84AE8FDA8B2E, B5D643568ED97F7112E9DEA8, 5039D9CBEC4ACEA1136A27D2);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7667CD496275FC549AD7163C = {
+			isa = PBXBuildFile;
+			productRef = 85CB15ADD202344A0135911C;
+		};
+		A90CE8A5A4980B1FE925CC69 = {
+			isa = PBXBuildFile;
+			productRef = 54069E8544BD9490CE645264;
+		};
+		AF39DD055C3EF8226FBE929D = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (7667CD496275FC549AD7163C, A90CE8A5A4980B1FE925CC69);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		87F5B7FB03DE270CC1EF49F0 = {
+			isa = PBXBuildFile;
+			fileRef = 28AAD1477D5182D66D4B03B3;
+		};
+		87DF60DE337FB58864343E39 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (87F5B7FB03DE270CC1EF49F0);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7082CC0B6FC1282FCEABD07A = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				PRODUCT_NAME = Eidola;
+				PRODUCT_BUNDLE_IDENTIFIER = io.eidola.app;
+				EIDOLA_API_URL = "https://api.eidola.io/api";
+				CLERK_PUBLISHABLE_KEY = pk_live_Y2xlcmsuZWlkb2xhLmlvJA;
+				INFOPLIST_FILE = "Config/Info.plist";
+				CODE_SIGN_ENTITLEMENTS = "Config/Eidola.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = CB6V77L93X;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 61;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+		};
+		639A7CA24D39909E713B47F7 = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				PRODUCT_NAME = Eidola;
+				PRODUCT_BUNDLE_IDENTIFIER = io.eidola.app;
+				EIDOLA_API_URL = "https://api.eidola.io/api";
+				CLERK_PUBLISHABLE_KEY = pk_live_Y2xlcmsuZWlkb2xhLmlvJA;
+				INFOPLIST_FILE = "Config/Info.plist";
+				CODE_SIGN_ENTITLEMENTS = "Config/Eidola.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = CB6V77L93X;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 61;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+		};
+		3C8BD3BF11EA912189FD128F = {
+			isa = XCConfigurationList;
+			buildConfigurations = (7082CC0B6FC1282FCEABD07A, 639A7CA24D39909E713B47F7);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0E8A3AD980EC179856012B7E = {
+			isa = PBXNativeTarget;
+			name = Eidola;
+			productName = Eidola;
+			productType = "com.apple.product-type.application";
+			productReference = 7D1043473D55BFA90E8530D3;
+			buildPhases = (2EB56BE3C2D93CDAB0C52E67, AF39DD055C3EF8226FBE929D, 87DF60DE337FB58864343E39);
+			buildRules = ();
+			dependencies = ();
+			packageProductDependencies = (85CB15ADD202344A0135911C, 54069E8544BD9490CE645264);
+			buildConfigurationList = 3C8BD3BF11EA912189FD128F;
+		};
+		89E1FD6268CC0F221A2BE178 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.0;
+				CLANG_ENABLE_MODULES = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+		};
+		E6DE6C99132752C914FEF632 = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.0;
+				CLANG_ENABLE_MODULES = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+		};
+		20A380C690207D1A9F3C2653 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (89E1FD6268CC0F221A2BE178, E6DE6C99132752C914FEF632);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		98F54143AB4E86B28C3AFEE0 = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 2620;
+			};
+			buildConfigurationList = 20A380C690207D1A9F3C2653;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = DC76E9F0C0006E8F919E0C51;
+			packageReferences = (F38DE2358E07B0C3D99164B3);
+			productRefGroup = FBDC4F23F93125BBEEAE800C;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (0E8A3AD980EC179856012B7E);
+		};
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0;
+}
