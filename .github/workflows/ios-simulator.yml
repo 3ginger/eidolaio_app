@@ -1,0 +1,56 @@
+name: iOS simulator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eidola-ios-simulator
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  simulator:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS, ARM64, eidola-build]
+    timeout-minutes: 150
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+    steps:
+      - name: Verify shared build storage
+        run: python3 "$HOME/.local/share/mac-mini-runner/hooks/external-storage.py"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: iphone
+      - name: Check API contracts and build the simulator app
+        working-directory: iphone
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/eidola.XXXXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          mkdir -p "$work/tmp" "$work/clang-cache" "$RUNNER_TOOL_CACHE/eidola-packages"
+          export TMPDIR="$work/tmp/" CLANG_MODULE_CACHE_PATH="$work/clang-cache"
+          xcodebuild -version
+          xcrun swiftc Eidola/Models.swift Tests/Contracts.swift -o "$work/contracts"
+          "$work/contracts"
+          xcodebuild -project Eidola.xcodeproj -scheme Eidola -configuration Release \
+            -destination 'generic/platform=iOS Simulator' -jobs 2 \
+            -derivedDataPath "$work/DerivedData" \
+            -packageCachePath "$RUNNER_TOOL_CACHE/eidola-packages" \
+            -clonedSourcePackagesDirPath "$work/packages" \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
+          app="$work/DerivedData/Build/Products/Release-iphonesimulator/Eidola.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = io.eidola.app
+          lipo -verify_arch arm64 "$app/Eidola"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Eidola-Simulator.zip"
+      - name: Save simulator app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: eidola-ios-simulator-${{ github.run_id }}
+          path: ${{ runner.temp }}/Eidola-Simulator.zip
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
