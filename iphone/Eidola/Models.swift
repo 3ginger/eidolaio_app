@@ -54,7 +54,8 @@ struct Comment: Decodable, Identifiable {
 struct Entry: Decodable, Identifiable {
     let id, position: Int
     let photoUrl: URL
-    let caption: String?
+    let userDrawing: Drawing?
+    let createdAt, caption: String?
     let user: Person
 }
 struct Chain: Decodable { let entries: [Entry] }

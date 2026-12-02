@@ -28,6 +28,8 @@ jobs:
             iphone
             client/e2e/fixtures
       - name: Check API contracts and build the simulator app
+        env:
+          TEST_RUNNER_EIDOLA_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
         working-directory: iphone
         run: |
           set -euo pipefail

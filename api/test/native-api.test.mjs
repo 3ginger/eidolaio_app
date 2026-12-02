@@ -85,8 +85,10 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
   assert.equal((await request(path + '/comments', visitor))[0].likesCount, 1)
   assert.equal((await request(path, visitor)).likesCount, 1)
   await post('chain/' + id + '/join', visitor, { photoUrl: visitorImage, userLat: 0, userLng: 26 }, 400)
-  await post('chain/' + id + '/join', visitor, { photoUrl: visitorImage, userLat: 0, userLng: 25 }, 201)
-  assert.equal((await request('chain/' + id, author)).totalEntries, 1)
+  await post('chain/' + id + '/join', visitor, { photoUrl: visitorImage, userDrawing: {dataUrl:visitorImage}, userLat: 0, userLng: 25 }, 201)
+  const chain = await request('chain/' + id, author)
+  assert.equal(chain.totalEntries, 1)
+  assert.deepEqual(chain.entries[0].userDrawing,{dataUrl:visitorImage})
 
   for (const type of ['text', 'draw']) {
     const drawing = { dataUrl: imageUrl }

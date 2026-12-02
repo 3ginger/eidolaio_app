@@ -44,43 +44,116 @@ struct LocationPicker: View {
   @Binding var place: Place?
   @Binding var address: String
   @StateObject private var locator = Locator()
-  @State private var position: MapCameraPosition = .automatic
+  @State private var position: MapCameraPosition = .region(
+    MKCoordinateRegion(
+      center: CLLocationCoordinate2D(latitude: 51.505, longitude: -0.09),
+      latitudinalMeters: 8000, longitudinalMeters: 8000))
+  @State private var selected: Place?
+  @State private var label = ""
+  @State private var search = ""
+  @State private var matches: [MKMapItem] = []
+  @FocusState private var searching: Bool
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     NavigationStack {
-      VStack {
+      VStack(spacing: 0) {
+        HStack {
+          Image(systemName: "magnifyingglass")
+          TextField("Search for a place…", text: $search).focused($searching)
+        }.padding(12).background(
+          Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12)
+        ).padding(10)
+        if !matches.isEmpty {
+          ScrollView {
+            VStack(alignment: .leading) {
+              ForEach(matches.prefix(5), id: \.self) { item in
+                Button {
+                  search = ""
+                  searching = false
+                  select(item.placemark.coordinate, name: item.placemark.title ?? item.name)
+                } label: {
+                  Label(item.placemark.title ?? item.name ?? "Place", systemImage: "mappin")
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                }
+              }
+            }
+          }.frame(maxHeight: 180)
+        }
         MapReader { proxy in
           Map(position: $position) {
-            if let place { Marker("Discovery", coordinate: place.coordinate) }
+            if let selected { Marker("Discovery", coordinate: selected.coordinate) }
           }.onTapGesture { point in
-            if let c = proxy.convert(point, from: .local) {
-              place = Place(lat: c.latitude, lng: c.longitude)
+            if let coordinate = proxy.convert(point, from: .local) {
+              searching = false
+              select(coordinate)
             }
           }
         }
-        TextField("Place or address", text: $address).textFieldStyle(.roundedBorder).padding(
-          .horizontal)
-        Button("Use my location") { locator.request() }
-        if place != nil {
-          Button("Remove location", role: .destructive) {
-            place = nil
-            address = ""
-            dismiss()
-          }
+        .overlay(alignment: .bottomTrailing) {
+          Button {
+            locator.request()
+          } label: {
+            Image(systemName: "location.fill").padding(12).background(
+              .regularMaterial, in: Circle())
+          }.padding().accessibilityLabel("Use my location")
+        }
+        if let selected {
+          HStack {
+            Image(systemName: "mappin").foregroundStyle(.teal)
+            VStack(alignment: .leading) {
+              TextField("Place or address", text: $label)
+              Text(String(format: "%.6f, %.6f", selected.lat, selected.lng)).font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+          }.padding()
         }
       }
-      .navigationTitle("Choose a spot").navigationBarTitleDisplayMode(.inline)
-      .toolbar { Button("Done") { dismiss() } }
-      .onChange(of: locator.place) { _, point in if let point { place = point } }
-      .onChange(of: place, initial: true) { _, point in
-        if let point {
-          position = .region(
-            MKCoordinateRegion(
-              center: point.coordinate, latitudinalMeters: 800, longitudinalMeters: 800))
+      .navigationTitle("Select Location").navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") {
+            place = selected
+            address = label
+            dismiss()
+          }.disabled(selected == nil)
+        }
+      }
+      .onAppear { if let place { select(place.coordinate, name: address) } }
+      .onChange(of: locator.place) { _, point in if let point { select(point.coordinate) } }
+      .task(id: search) {
+        matches = []
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard term.count >= 2 else { return }
+        do {
+          try await Task.sleep(for: .milliseconds(300))
+          let request = MKLocalSearch.Request()
+          request.naturalLanguageQuery = term
+          if let region = position.region { request.region = region }
+          let response = try await MKLocalSearch(request: request).start()
+          try Task.checkCancellation()
+          matches = response.mapItems
+        } catch {}
+      }
+      .task(id: selected) {
+        guard let selected, label.isEmpty else { return }
+        let location = CLLocation(latitude: selected.lat, longitude: selected.lng)
+        if let marks = try? await CLGeocoder().reverseGeocodeLocation(location),
+          let first = marks.first, !Task.isCancelled, label.isEmpty
+        {
+          label = [first.name, first.locality].compactMap { $0 }.joined(separator: ", ")
         }
       }.errorAlert($locator.error)
     }
+  }
+
+  private func select(_ coordinate: CLLocationCoordinate2D, name: String? = nil) {
+    label = name ?? ""
+    selected = Place(lat: coordinate.latitude, lng: coordinate.longitude)
+    position = .region(
+      MKCoordinateRegion(center: coordinate, latitudinalMeters: 800, longitudinalMeters: 800))
   }
 }
 
@@ -126,23 +199,26 @@ struct ExploreScreen: View {
           }.padding(8)
         }
       } else {
-        Map(position: $position) {
+        Map(position: $position, selection: $chosen) {
           UserAnnotation()
           ForEach(posts) { post in
             if let place = post.location {
-              Annotation("Discovery by @\(post.author ?? "unknown"): \(post.name)", coordinate: place.coordinate) {
+              Annotation(
+                "Discovery by @\(post.author ?? "unknown"): \(post.name)",
+                coordinate: place.coordinate, anchor: .bottom
+              ) {
                 Button {
-                  chosen = chosen == post.id ? nil : post.id
+                  chosen = post.id
                 } label: {
                   thumbnail(post).frame(width: 48, height: 48).clipShape(Circle())
                     .overlay(Circle().strokeBorder(.white, lineWidth: 4))
                     .shadow(radius: 3).overlay(alignment: .topTrailing) { count(post) }
                 }.buttonStyle(.plain).accessibilityLabel(post.name).accessibilityIdentifier(
                   "eidola.marker.\(post.id)")
-              }.annotationTitles(.hidden)
+              }.annotationTitles(.hidden).tag(post.id)
             }
           }
-        }.safeAreaInset(edge: .bottom) {
+        }.overlay(alignment: .bottom) {
           if let post = posts.first(where: { $0.id == chosen }) {
             HStack(alignment: .top) {
               NavigationLink {
@@ -216,15 +292,12 @@ struct ChainScreen: View {
         Section("Original discovery") { FeedCard(post: post) }
       }
       Resource(key: "\(revision)", load: { try await API.fetch("chain/\(id)") }) { (chain: Chain) in
-        ForEach(chain.entries) { entry in
-          VStack(alignment: .leading) {
-            NavigationLink("#\(entry.position) · @\(entry.user.username)") {
-              ProfileScreen(username: entry.user.username)
-            }
-            Photo(url: entry.photoUrl)
-            if let caption = entry.caption { Text(caption) }
-          }.buttonStyle(.borderless)
+        if chain.entries.isEmpty {
+          ContentUnavailableView(
+            "No one has joined this chain yet", systemImage: "mappin",
+            description: Text("Be the first to visit this spot!"))
         }
+        ForEach(chain.entries) { entry in ChainEntryCard(entry: entry) }
       }
       Resource(
         key: "\(revision)-\(String(describing: locator.place))",
@@ -252,5 +325,42 @@ struct ChainScreen: View {
           }
         }
       }
+  }
+}
+
+private struct ChainEntryCard: View {
+  let entry: Entry
+  @State private var annotated = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        NavigationLink {
+          ProfileScreen(username: entry.user.username)
+        } label: {
+          VStack(alignment: .leading) {
+            Text("@" + entry.user.username).font(.headline)
+            if let date = entry.createdAt {
+              Text(displayDate(date)).font(.caption).foregroundStyle(.secondary)
+            }
+          }
+        }
+        Spacer()
+        Text("#\(entry.position)").font(.subheadline.bold()).padding(6).background(
+          .thinMaterial, in: Capsule())
+      }
+      Photo(url: entry.photoUrl, drawing: annotated ? entry.userDrawing : nil)
+        .overlay(alignment: .bottomTrailing) {
+          if entry.userDrawing?.dataUrl != nil {
+            Button {
+              annotated.toggle()
+            } label: {
+              Image(systemName: annotated ? "photo" : "pencil.tip").padding(10).background(
+                .regularMaterial, in: Circle())
+            }.accessibilityLabel(annotated ? "Show original" : "Show drawing").padding(8)
+          }
+        }
+      if let caption = entry.caption { Text(caption) }
+    }.buttonStyle(.borderless)
   }
 }

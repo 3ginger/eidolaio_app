@@ -32,11 +32,14 @@ router.get('/:postId', async (req: Request, res: Response) => {
       position: number
       caption: string | null
       created_at: string
+      user_drawing: object | null
       username: string
       display_name: string | null
       avatar_url: string | null
     }>(
       `SELECT pc.id, pc.photo_url, pc.position, pc.caption, pc.created_at,
+              (SELECT p.user_drawing FROM eidola.posts p WHERE p.chain_parent_id=pc.post_id
+                AND p.user_id=pc.user_id AND p.image_url=pc.photo_url ORDER BY p.id LIMIT 1) AS user_drawing,
               u.username, u.display_name, u.avatar_url
        FROM eidola.photo_chain pc
        JOIN eidola.users u ON pc.user_id = u.id
@@ -53,6 +56,7 @@ router.get('/:postId', async (req: Request, res: Response) => {
         photoUrl: entry.photo_url,
         position: entry.position,
         caption: entry.caption,
+        userDrawing: entry.user_drawing,
         createdAt: entry.created_at,
         user: {
           username: entry.username,

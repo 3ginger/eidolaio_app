@@ -14,8 +14,32 @@ struct ProfileScreen: View {
     ) { (user: Profile) in
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-          if let avatar = user.avatarUrl {
-            Photo(url: avatar).frame(height: 72).clipShape(Circle())
+          HStack(alignment: .top) {
+            Group {
+              if let avatar = user.avatarUrl {
+                AsyncImage(url: avatar) { image in
+                  image.resizable().scaledToFill()
+                } placeholder: {
+                  Color(.secondarySystemBackground)
+                }
+              } else {
+                Text(String(user.username.prefix(1)).uppercased()).font(.largeTitle.bold())
+                  .foregroundStyle(.white)
+                  .frame(maxWidth: .infinity, maxHeight: .infinity)
+                  .background(
+                    LinearGradient(
+                      colors: [.orange, .purple], startPoint: .topLeading, endPoint: .bottomTrailing
+                    ))
+              }
+            }.frame(width: 76, height: 76).clipShape(Circle()).shadow(radius: 2)
+            Spacer()
+            if username == nil {
+              NavigationLink {
+                SettingsScreen(profile: user) { revision += 1 }
+              } label: {
+                Image(systemName: "gearshape").padding(10).background(.thinMaterial, in: Circle())
+              }.accessibilityLabel("Settings")
+            }
           }
           Text(user.displayName ?? user.username).font(.title2.bold())
           Text("@\(user.username)").foregroundStyle(.secondary)
@@ -28,7 +52,6 @@ struct ProfileScreen: View {
           }
           if username == nil {
             NavigationLink("Upload status") { UploadStatusScreen() }
-            NavigationLink("Settings") { SettingsScreen(profile: user) { revision += 1 } }
             if user.isAdmin == true { NavigationLink("Moderation") { AdminScreen() } }
           } else {
             Resource(load: { try await API.fetch("user/me") }) { (me: Profile) in
@@ -122,41 +145,51 @@ struct SettingsScreen: View {
   }
 
   var body: some View {
-    Form {
-      Section("Profile") {
-        TextField("Username", text: $username).textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-        TextField("Display name", text: $displayName)
-        TextField("Bio", text: $bio, axis: .vertical)
-        TaskButton(title: "Save profile") {
-          try await API.change(
-            "user/me", ["username": username, "displayName": displayName, "bio": bio],
-            method: "PATCH")
-          updated()
-          status = "Profile saved."
-        }.disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    List {
+      NavigationLink {
+        Form {
+          TextField("Username", text: $username).textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+          TextField("Display name", text: $displayName)
+          TextField("Bio", text: $bio, axis: .vertical)
+          TaskButton(title: "Save profile") {
+            try await API.change(
+              "user/me", ["username": username, "displayName": displayName, "bio": bio],
+              method: "PATCH")
+            updated()
+            status = "Profile saved."
+          }.disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          if status == "Profile saved." { Text(status) }
+        }.navigationTitle("Edit Profile")
+      } label: {
+        Label("Edit Profile", systemImage: "person")
       }
-      Section("Interests") {
-        Resource(load: { try await API.fetch("user/tags/all") }) { (tags: [Tag]) in
-          ForEach(tags) { tag in
-            Toggle(
-              tag.name,
-              isOn: Binding(
-                get: { interests.contains(tag.name) },
-                set: { enabled in
-                  if enabled { interests.insert(tag.name) } else { interests.remove(tag.name) }
-                }))
+      NavigationLink {
+        Form {
+          Resource(load: { try await API.fetch("user/tags/all") }) { (tags: [Tag]) in
+            ForEach(tags) { tag in
+              Toggle(
+                tag.name,
+                isOn: Binding(
+                  get: { interests.contains(tag.name) },
+                  set: { enabled in
+                    if enabled { interests.insert(tag.name) } else { interests.remove(tag.name) }
+                  }))
+            }
           }
-        }
-        TaskButton(title: "Save interests") {
-          try await API.change(
-            "user/me/interests", ["interests": interests.sorted()], method: "PUT")
-          updated()
-          status = "Interests saved."
-        }
+          TaskButton(title: "Save interests") {
+            try await API.change(
+              "user/me/interests", ["interests": interests.sorted()], method: "PUT")
+            updated()
+            status = "Interests saved."
+          }
+          if status == "Interests saved." { Text(status) }
+        }.navigationTitle("Interests")
+      } label: {
+        Label("Interests", systemImage: "tag")
       }
-      if !status.isEmpty { Text(status) }
-      TaskButton(title: "Sign out", role: .destructive) { try await clerk.auth.signOut() }
+      TaskButton(title: "Sign out", icon: "rectangle.portrait.and.arrow.right", role: .destructive)
+      { try await clerk.auth.signOut() }
     }.navigationTitle("Settings")
   }
 }

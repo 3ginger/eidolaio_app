@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class WelcomeTests: XCTestCase {
@@ -34,25 +35,7 @@ final class WelcomeTests: XCTestCase {
     app.launch()
     XCTAssertTrue(app.staticTexts["What did you spot?"].waitForExistence(timeout: 20))
     capture("Create - camera and gallery")
-    app.buttons["Gallery"].firstMatch.tap()
-    let photo = app.images.matching(
-      NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@", "PXGGridLayout-Info", "Photo,")
-    ).firstMatch
-    let cell = app.collectionViews.cells.firstMatch
-    if photo.waitForExistence(timeout: 4) {
-      let center = CGVector(
-        dx: photo.frame.midX / app.frame.width, dy: photo.frame.midY / app.frame.height)
-      app.coordinate(withNormalizedOffset: center).tap()
-    } else if cell.waitForExistence(timeout: 8) {
-      cell.tap()
-    } else {
-      let picker = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow.photospicker")
-      let tile = picker.collectionViews.cells.firstMatch
-      XCTAssertTrue(tile.waitForExistence(timeout: 10), app.debugDescription)
-      tile.tap()
-    }
-    XCTAssertTrue(
-      app.navigationBars["Position your image"].waitForExistence(timeout: 20), app.debugDescription)
+    selectLibraryPhoto(in: app)
     capture("Create - position")
     app.buttons["Next"].tap()
     XCTAssertTrue(app.navigationBars["Draw what you see"].exists)
@@ -73,8 +56,8 @@ final class WelcomeTests: XCTestCase {
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     let allow = springboard.buttons["Allow While Using App"]
     if allow.waitForExistence(timeout: 5) { allow.tap() }
-    let marker = app.maps.descendants(matching: .any).matching(
-      NSPredicate(format: "label BEGINSWITH %@ OR identifier BEGINSWITH %@", "Discovery by @", "eidola.marker.")
+    let marker = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "eidola.marker.")
     ).firstMatch
     XCTAssertTrue(marker.waitForExistence(timeout: 30), app.debugDescription)
     capture("Explore - photo map")
@@ -87,6 +70,66 @@ final class WelcomeTests: XCTestCase {
     app.segmentedControls.buttons.element(boundBy: 1).tap()
     XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 8))
     capture("Explore - photo grid")
+  }
+
+  func testZSignInAndLoadOwnProfile() throws {
+    continueAfterFailure = false
+    guard let password = ProcessInfo.processInfo.environment["EIDOLA_TEST_PASSWORD"],
+      !password.isEmpty
+    else {
+      throw XCTSkip("E2E_TEST_PASSWORD is required for the production test account.")
+    }
+    let app = XCUIApplication()
+    app.launch()
+    let open = app.buttons["welcome.signIn"]
+    XCTAssertTrue(open.waitForExistence(timeout: 30))
+    open.tap()
+    let identifier = app.textFields["clerk.auth.start.identifier"]
+    XCTAssertTrue(identifier.waitForExistence(timeout: 30))
+    identifier.tap()
+    identifier.typeText("e2e-test@eidola.io")
+    app.buttons["clerk.auth.start.continue"].tap()
+    let field = app.secureTextFields["clerk.auth.signIn.password"].firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 30))
+    // Pasting avoids including the credential in XCTest's typing activity log.
+    UIPasteboard.general.string = password
+    defer { UIPasteboard.general.items = [] }
+    field.press(forDuration: 1)
+    let paste = app.buttons["Paste"].firstMatch
+    XCTAssertTrue(paste.waitForExistence(timeout: 8))
+    paste.tap()
+    let allowPaste = app.alerts.buttons["Allow Paste"]
+    if allowPaste.waitForExistence(timeout: 2) { allowPaste.tap() }
+    app.buttons["clerk.auth.signIn.continue"].tap()
+    let profile = app.tabBars.buttons["Profile"]
+    XCTAssertTrue(profile.waitForExistence(timeout: 60))
+    profile.tap()
+    XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30))
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(profile.waitForExistence(timeout: 30))
+  }
+
+  private func selectLibraryPhoto(in app: XCUIApplication) {
+    app.buttons["Gallery"].firstMatch.tap()
+    let photo = app.images.matching(
+      NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@", "PXGGridLayout-Info", "Photo,")
+    ).firstMatch
+    let cell = app.collectionViews.cells.firstMatch
+    if photo.waitForExistence(timeout: 4) {
+      let center = CGVector(
+        dx: photo.frame.midX / app.frame.width, dy: photo.frame.midY / app.frame.height)
+      app.coordinate(withNormalizedOffset: center).tap()
+    } else if cell.waitForExistence(timeout: 8) {
+      cell.tap()
+    } else {
+      let picker = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow.photospicker")
+      let tile = picker.collectionViews.cells.firstMatch
+      XCTAssertTrue(tile.waitForExistence(timeout: 10), app.debugDescription)
+      tile.tap()
+    }
+    XCTAssertTrue(
+      app.navigationBars["Position your image"].waitForExistence(timeout: 20), app.debugDescription)
   }
 
   private func capture(_ name: String) {

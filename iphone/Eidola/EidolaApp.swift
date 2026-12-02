@@ -143,10 +143,14 @@ struct Home: View {
             NavigationStack(path: $path) {
                 List {
                     PagedRows(path: "feed", refreshID: revision) { (post: Post) in FeedCard(post: post) }
-                }.listStyle(.plain).navigationTitle("Eidola")
+                }.listStyle(.plain).navigationTitle("Eidola").navigationBarTitleDisplayMode(.inline)
                     .refreshable { revision += 1 }
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
+                            Image("FeedLogo").resizable().scaledToFit().frame(height: 38).accessibilityLabel("Eidola")
+                        }
+                        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                        ToolbarItem(placement: .topBarTrailing) {
                             NavigationLink {
                                 NotificationsScreen()
                             } label: {
@@ -156,7 +160,7 @@ struct Home: View {
                             }
                         }
                     }.navigationDestination(for: Int.self) { PostScreen(id: $0) }
-            }.tabItem { Label("Feed", systemImage: "rectangle.stack") }.tag(0)
+            }.tabItem { Label("Feed", systemImage: "house") }.tag(0)
             NavigationStack { ExploreScreen() }.tabItem { Label("Explore", systemImage: "map") }.tag(1)
             Color.clear.tabItem { Label("Create", systemImage: "plus.square") }.tag(4)
             NavigationStack { ChallengesScreen() }.tabItem { Label("Challenges", systemImage: "trophy") }.tag(2)
