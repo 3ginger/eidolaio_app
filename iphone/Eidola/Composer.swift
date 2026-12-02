@@ -29,6 +29,8 @@ struct Composer: View {
   @State private var draft = Draft()
   @State private var photo: UIImage?
   @State private var source: UIImage?
+  @State private var placement = CropPlacement()
+  @State private var appliedPlacement: CropPlacement?
   @State private var drawing = PKDrawing()
   @State private var selection: PhotosPickerItem?
   @State private var camera = false
@@ -48,6 +50,8 @@ struct Composer: View {
   }
   func pick(_ image: UIImage) {
     source = image
+    placement = CropPlacement()
+    appliedPlacement = nil
     step = .position
   }
   func restore() {
@@ -57,6 +61,9 @@ struct Composer: View {
     draft = saved
     if saved.image != nil { step = .details }
     photo = saved.image.flatMap { UIImage(data: $0) }
+    source = photo
+    placement = CropPlacement()
+    appliedPlacement = placement
     if let ink = saved.strokes { drawing = (try? PKDrawing(data: ink)) ?? PKDrawing() }
   }
   func save() throws {
@@ -170,11 +177,14 @@ struct Composer: View {
           }.buttonStyle(.plain).padding(.top, 10)
         }.padding(24)
       case .position:
-        if let image = source ?? photo {
-          CropStudio(photo: image) { image in
-            photo = image
-            drawing = PKDrawing()
-            uploaded = nil
+        if let source {
+          CropStudio(photo: source, placement: $placement) {
+            if appliedPlacement != placement {
+              photo = placement.render(source)
+              drawing = PKDrawing()
+              uploaded = nil
+              appliedPlacement = placement
+            }
             step = .draw
           }
         }

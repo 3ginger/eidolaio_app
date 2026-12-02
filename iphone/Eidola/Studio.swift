@@ -35,12 +35,34 @@ private func renderer(_ size: CGSize) -> UIGraphicsImageRenderer {
   return UIGraphicsImageRenderer(size: size, format: format)
 }
 
+struct CropPlacement: Equatable {
+  var zoom: CGFloat = 1
+  var angle: Double = 0
+  // Store translation as a fraction of the crop square on both axes.
+  var offset = CGSize.zero
+
+  func render(_ photo: UIImage) -> UIImage {
+    let side: CGFloat = 1200
+    let size = CGSize(width: side, height: side)
+    return renderer(size).image { context in
+      UIColor.black.setFill()
+      context.fill(CGRect(origin: .zero, size: size))
+      let scale = side / max(photo.size.width, photo.size.height) * zoom
+      let width = photo.size.width * scale
+      let height = photo.size.height * scale
+      let canvas = context.cgContext
+      canvas.translateBy(
+        x: side / 2 + offset.width * side, y: side / 2 + offset.height * side)
+      canvas.rotate(by: angle * .pi / 180)
+      photo.draw(in: CGRect(x: -width / 2, y: -height / 2, width: width, height: height))
+    }
+  }
+}
+
 struct CropStudio: View {
   let photo: UIImage
-  let apply: (UIImage) -> Void
-  @State private var zoom = 1.0
-  @State private var angle = 0.0
-  @State private var offset = CGSize.zero
+  @Binding var placement: CropPlacement
+  let next: () -> Void
   @GestureState private var movement = CGSize.zero
   @GestureState private var pinch: CGFloat = 1
   @GestureState private var rotation: Angle = .zero
@@ -59,65 +81,47 @@ struct CropStudio: View {
         ZStack {
           Color.black
           Image(uiImage: photo).resizable().scaledToFit()
-            .scaleEffect(zoom * pinch)
-            .rotationEffect(.degrees(angle) + rotation)
-            .offset(x: offset.width + movement.width, y: offset.height + movement.height)
+            .scaleEffect(placement.zoom * pinch)
+            .rotationEffect(.degrees(placement.angle) + rotation)
+            .offset(x: placement.offset.width * edge + movement.width, y: placement.offset.height * edge + movement.height)
         }.frame(width: edge, height: edge).clipped().contentShape(Rectangle())
           .overlay(Rectangle().strokeBorder(.white.opacity(0.65), lineWidth: 1))
           .gesture(
             DragGesture().updating($movement) { value, state, _ in state = value.translation }
               .onEnded {
-                offset.width += $0.translation.width
-                offset.height += $0.translation.height
+                placement.offset.width += $0.translation.width / edge
+                placement.offset.height += $0.translation.height / edge
               }
           )
           .simultaneousGesture(
             MagnificationGesture().updating($pinch) { value, state, _ in state = value }
-              .onEnded { zoom = min(8, max(0.25, zoom * $0)) }
+              .onEnded { placement.zoom = min(8, max(0.25, placement.zoom * $0)) }
           )
           .simultaneousGesture(
             RotationGesture().updating($rotation) { value, state, _ in state = value }
-              .onEnded { angle += $0.degrees }
+              .onEnded { placement.angle += $0.degrees }
           )
-          .onTapGesture(count: 2) { reset() }
+          .onTapGesture(count: 2) { placement = CropPlacement() }
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel("Photo position")
+          .accessibilityValue("Zoom \(Int(placement.zoom * 100))%, rotation \(Int(placement.angle))°, horizontal offset \(Int(placement.offset.width * 100))%, vertical offset \(Int(placement.offset.height * 100))%")
+          .accessibilityIdentifier("crop.canvas")
         Spacer()
         HStack(spacing: 16) {
           Button {
-            reset()
+            placement = CropPlacement()
           } label: {
             Label("Reset", systemImage: "arrow.counterclockwise")
           }
-          Text("\(Int(zoom * 100))%")
-          Text("\(Int(angle))°")
+          Text("\(Int(placement.zoom * 100))%")
+          Text("\(Int(placement.angle))°")
         }.font(.subheadline).padding(12).frame(maxWidth: .infinity).background(
           Color(.systemBackground))
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
-          ToolbarItem(placement: .topBarTrailing) { Button("Next") { finish(edge: edge) } }
+          ToolbarItem(placement: .topBarTrailing) { Button("Next", action: next) }
         }
     }.background(Color(red: 0.035, green: 0.046, blue: 0.065))
-  }
-  private func reset() {
-    zoom = 1
-    angle = 0
-    offset = .zero
-  }
-  private func finish(edge: CGFloat) {
-    let side: CGFloat = 1200
-    let size = CGSize(width: side, height: side)
-    let image = renderer(size).image { context in
-      UIColor.black.setFill()
-      context.fill(CGRect(origin: .zero, size: size))
-      let scale = side / max(photo.size.width, photo.size.height) * zoom
-      let width = photo.size.width * scale
-      let height = photo.size.height * scale
-      let canvas = context.cgContext
-      canvas.translateBy(
-        x: side / 2 + offset.width * side / edge, y: side / 2 + offset.height * side / edge)
-      canvas.rotate(by: angle * .pi / 180)
-      photo.draw(in: CGRect(x: -width / 2, y: -height / 2, width: width, height: height))
-    }
-    apply(image)
   }
 }
 

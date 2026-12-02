@@ -58,6 +58,36 @@ final class WelcomeTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Draw what you see"].exists)
   }
 
+  func testPhotoPlacementSurvivesBackFromDrawing() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "create"
+    app.launch()
+    selectLibraryPhoto(in: app)
+    let canvas = app.descendants(matching: .any)["crop.canvas"]
+    XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+    let initial = try XCTUnwrap(canvas.value as? String)
+    canvas.pinch(withScale: 1.6, velocity: 1)
+    let zoomed = try XCTUnwrap(canvas.value as? String)
+    XCTAssertFalse(zoomed.contains("Zoom 100%,"))
+    canvas.rotate(.pi / 5, withVelocity: 1)
+    let rotated = try XCTUnwrap(canvas.value as? String)
+    XCTAssertFalse(rotated.contains("rotation 0°,"))
+    let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.49, dy: 0.49))
+    start.press(forDuration: 0.15, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.64, dy: 0.60)))
+    let positioned = try XCTUnwrap(canvas.value as? String)
+    XCTAssertNotEqual(positioned, rotated)
+    for _ in 0..<2 {
+      app.buttons["Next"].tap()
+      XCTAssertTrue(app.navigationBars["Draw what you see"].waitForExistence(timeout: 10))
+      app.buttons["Back"].firstMatch.tap()
+      XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+      XCTAssertEqual(canvas.value as? String, positioned)
+    }
+    app.buttons["Reset"].tap()
+    XCTAssertEqual(canvas.value as? String, initial)
+  }
+
   func testCreateClosesBackToFeedAndCanReopen() {
     let app = XCUIApplication()
     app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "home"
