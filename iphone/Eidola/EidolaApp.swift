@@ -145,15 +145,16 @@ struct Home: View {
     @Environment(\.scenePhase) private var phase
     private struct Count: Decodable { let count: Int }
     var body: some View {
-        ZStack {
-            ForEach(visited.sorted(), id: \.self) { tab in
-                screen(tab)
-                    .opacity(selected == tab ? 1 : 0)
-                    .allowsHitTesting(selected == tab)
-                    .accessibilityHidden(selected != tab)
+        VStack(spacing: 0) {
+            ZStack {
+                ForEach(visited.sorted(), id: \.self) { tab in
+                    screen(tab)
+                        .opacity(selected == tab ? 1 : 0)
+                        .allowsHitTesting(selected == tab)
+                        .accessibilityHidden(selected != tab)
+                }
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack(spacing: 0) {
                 tabButton(0, "Feed", "house")
                 tabButton(1, "Explore", "map")

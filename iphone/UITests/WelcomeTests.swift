@@ -189,6 +189,28 @@ final class WelcomeTests: XCTestCase {
     capture("Explore - photo grid")
   }
 
+  func testDiscoveryReportClearsTabBar() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "home"
+    app.launch()
+    let tab = app.buttons["Challenges"]
+    tab.tap()
+    let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "eidola.challenge.")).firstMatch
+    XCTAssertTrue(card.waitForExistence(timeout: 30))
+    card.tap()
+    let report = app.buttons["Report discovery"]
+    XCTAssertTrue(report.waitForExistence(timeout: 20))
+    XCTAssertGreaterThanOrEqual(report.frame.height, 44)
+    XCTAssertLessThanOrEqual(report.frame.maxY, tab.frame.minY)
+    app.swipeUp()
+    XCTAssertLessThanOrEqual(report.frame.maxY, tab.frame.minY)
+    XCTAssertTrue(report.isHittable)
+    capture("Discovery - bottom action")
+    report.tap()
+    XCTAssertTrue(app.navigationBars["Report discovery"].waitForExistence(timeout: 5))
+  }
+
   func testChallengeOpensOriginalPhotoAndDrawingStudio() {
     continueAfterFailure = false
     let app = XCUIApplication()

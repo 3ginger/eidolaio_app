@@ -213,11 +213,21 @@ struct PostScreen: View {
             }
           }
         }
-        Button("Report discovery") { report = true }
         if post.isOwner == true {
           Button("Delete discovery", role: .destructive) { confirmDelete = true }
         }
-      }.navigationTitle(post.title ?? "Discovery").navigationBarTitleDisplayMode(.inline)
+      }
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        Button { report = true } label: {
+          Label("Report discovery", systemImage: "flag")
+            .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary)
+        .background(Color(.systemBackground))
+        .overlay(alignment: .top) { Divider() }
+      }
+      .navigationTitle(post.title ?? "Discovery").navigationBarTitleDisplayMode(.inline)
         .refreshable { revision += 1 }
     }
     .sheet(isPresented: $report) { NavigationStack { ReportScreen(id: id) } }
