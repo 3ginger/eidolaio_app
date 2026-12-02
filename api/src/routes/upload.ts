@@ -37,7 +37,12 @@ router.post('/:key/retry', requireAuth, async (req,res,next) => {
 router.get('/review-pending', async (req,res,next) => {
   const secret=process.env.CRON_SECRET
   if(!secret || req.headers.authorization!=='Bearer '+secret) return res.sendStatus(401)
-  try { res.json({processed:await retryOne()}) }
+  try {
+    const results = await Promise.allSettled(Array.from({length:3}, () => retryOne()))
+    const failure = results.find(result => result.status === 'rejected')
+    if (failure?.status === 'rejected') throw failure.reason
+    res.json({processed:results.filter(result => result.status === 'fulfilled' && result.value).length})
+  }
   catch(error) { if (!mediaFailure(error,res)) next(error) }
 })
 router.get('/config', (_req,res) => { res.json({maxFileSize,allowedTypes,endpoint:'/api/upload'}) })

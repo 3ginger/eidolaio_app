@@ -92,7 +92,11 @@ export async function retryOne(key?: string, owner?: number) {
     return true
   }
   if(!bytes.ok) throw new MediaError(503,'Photo storage is unavailable.')
-  try { await finishReview(pending.key,Buffer.from(await bytes.arrayBuffer())) }
+  const image = Buffer.from(await bytes.arrayBuffer())
+  const jpeg = bytes.headers.get('content-type')?.split(';')[0] === 'image/jpeg'
+    ? image
+    : await sharp(image, {limitInputPixels:48000000}).rotate().flatten({background:'#fff'}).jpeg({quality:90}).toBuffer()
+  try { await finishReview(pending.key,jpeg) }
   catch(e) { if (!(e instanceof MediaError && e.status===422)) throw e }
   return true
 }

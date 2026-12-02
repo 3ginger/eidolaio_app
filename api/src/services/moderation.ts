@@ -5,7 +5,7 @@ type Category = typeof categories[number]
 
 export interface Review {
   text: string
-  categories: Category[]
+  categories: (Category | 'safety_filter')[]
 }
 
 export function readReview(value: unknown): Review {
@@ -36,6 +36,7 @@ export async function inspectPhoto(jpeg: Buffer): Promise<Review> {
   if (!r.ok) throw new Error('Moderation provider unavailable (' + r.status + ')')
   const result = await r.json() as { choices?: {finish_reason?: string; message?: {content?: string}}[] }
   const choice = result.choices?.[0]
+  if (choice?.finish_reason === 'content_filter') return { text: '', categories: ['safety_filter'] }
   if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') throw new Error('Incomplete moderation')
   return readReview(JSON.parse(choice.message.content))
 }
