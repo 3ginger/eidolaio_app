@@ -18,5 +18,15 @@ out="$RUNNER_TEMP/eidola-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 mkdir "$out"
 cp "$work/export/Eidola.ipa" "$out/"
 ditto -c -k --keepParent "$work/Eidola.xcarchive/dSYMs" "$out/dSYMs.zip"
-(cd "$out" && shasum -a 256 Eidola.ipa dSYMs.zip > SHA256.txt)
+python3 - "$work/check" "$out" <<'PY'
+import json, os, pathlib, plistlib, sys
+app, = (pathlib.Path(sys.argv[1]) / 'Payload').glob('*.app')
+info = plistlib.loads((app / 'Info.plist').read_bytes())
+metadata = {'bundleId': info['CFBundleIdentifier'], 'version': info['CFBundleShortVersionString'],
+            'build': info['CFBundleVersion'], 'commit': os.environ['GITHUB_SHA']}
+(pathlib.Path(sys.argv[2]) / 'build.json').write_text(json.dumps(metadata, indent=2) + '\n')
+with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+    output.write('version=' + metadata['version'] + '\n')
+PY
+(cd "$out" && shasum -a 256 Eidola.ipa dSYMs.zip build.json > SHA256.txt)
 echo "Signed io.eidola.app build $BUILD_NUMBER from $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"

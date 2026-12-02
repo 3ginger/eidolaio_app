@@ -1,4 +1,4 @@
-name: iOS TestFlight upload
+name: iOS TestFlight upload existing archive
 on:
   workflow_dispatch:
     inputs:
@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       submit:
-        description: Submit to TestFlight after Apple validation
+        description: Upload the verified archive and wait for internal TestFlight availability
         type: boolean
         default: false
 permissions:
@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 150
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
       - name: Verify shared build storage
         run: python3 "$HOME/.local/share/mac-mini-runner/hooks/external-storage.py"
@@ -36,6 +38,9 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: iphone
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.23.5
       - name: Verify the selected archive
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,29 +56,32 @@ jobs:
           gh run download "$ARCHIVE_RUN_ID" -R "$GITHUB_REPOSITORY" -n "eidola-testflight-$ARCHIVE_RUN_ID-$attempt" -D "$out"
           (cd "$out" && shasum -a 256 -c SHA256.txt)
           python3 iphone/ci/signing.py verify "$out/Eidola.ipa" "$BUILD_NUMBER" "$out/check"
-      - name: Validate with Apple and optionally upload
+          python3 - "$out/check" <<'PY'
+          import os, pathlib, plistlib, sys
+          app, = (pathlib.Path(sys.argv[1]) / 'Payload').glob('*.app')
+          version = plistlib.loads((app / 'Info.plist').read_bytes())['CFBundleShortVersionString']
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write('APP_VERSION=' + version + '\n')
+          PY
+      - name: Prepare upload credentials
+        if: inputs.submit
         env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY_P8: ${{ secrets.ASC_PRIVATE_KEY_P8 }}
-          SUBMIT: ${{ inputs.submit }}
-        run: |
-          set -euo pipefail
-          : "${ASC_KEY_ID:?Missing ASC_KEY_ID}" "${ASC_ISSUER_ID:?Missing ASC_ISSUER_ID}" "${ASC_PRIVATE_KEY_P8:?Missing ASC_PRIVATE_KEY_P8}"
-          [[ "$ASC_KEY_ID" =~ ^[A-Za-z0-9]+$ ]]
-          umask 077
-          export API_PRIVATE_KEYS_DIR="$RELEASE_DIR/keys"
-          mkdir "$API_PRIVATE_KEYS_DIR"
-          trap 'rm -rf "$API_PRIVATE_KEYS_DIR"' EXIT
-          printf '%s\n' "$ASC_PRIVATE_KEY_P8" > "$API_PRIVATE_KEYS_DIR/AuthKey_$ASC_KEY_ID.p8"
-          unset ASC_PRIVATE_KEY_P8
-          args=(--type ios -f "$RELEASE_DIR/Eidola.ipa" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
-          xcrun altool --validate-app "${args[@]}"
-          if [[ "$SUBMIT" == true ]]; then
-            xcrun altool --upload-app "${args[@]}"
-            echo 'Apple accepted the upload for processing.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: node iphone/ci/prepare-asc-key.cjs
+      - name: Upload the verified IPA
+        if: inputs.submit
+        id: upload
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: node iphone/ci/upload-ipa.cjs "$RELEASE_DIR/Eidola.ipa" "$BUILD_NUMBER" "$APP_VERSION"
+      - name: Wait for internal TestFlight availability
+        if: inputs.submit
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          UPLOAD_ID: ${{ steps.upload.outputs.upload_id }}
+        run: node iphone/ci/asc-builds.cjs report-processing "$BUILD_NUMBER" "$APP_VERSION" "$UPLOAD_ID"
       - name: Clean up download and temporary credentials
         if: always()
         run: |
+          rm -rf "$RUNNER_TEMP/eidola-asc"
           if [[ -n "${RELEASE_DIR:-}" && "$RELEASE_DIR" == "$RUNNER_TEMP"/eidola-upload.* ]]; then rm -rf "$RELEASE_DIR"; fi

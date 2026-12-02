@@ -1,11 +1,15 @@
-name: iOS TestFlight archive
+name: iOS TestFlight
 on:
   workflow_dispatch:
     inputs:
       build_number:
-        description: Unused App Store build number (leave blank for 61 + workflow run number)
+        description: Optional unused build number; automatically selected from Apple when blank
         type: string
         required: false
+      archive_only:
+        description: Save a signed IPA without uploading it
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -15,10 +19,13 @@ concurrency:
 jobs:
   archive:
     if: github.ref == 'refs/heads/main'
+    environment: testflight
     runs-on: [self-hosted, macOS, ARM64, eidola-build]
     timeout-minutes: 150
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
       - name: Verify shared build storage
         run: python3 "$HOME/.local/share/mac-mini-runner/hooks/external-storage.py"
@@ -26,10 +33,29 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: iphone
-      - name: Archive and verify Eidola for iPhone
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.23.5
+      - name: Install signing identity in a temporary keychain
+        env:
+          IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+        run: python3 iphone/ci/install-signing.py
+      - name: Prepare App Store Connect access
+        env:
+          ASC_PRIVATE_KEY_P8: ${{ secrets.ASC_PRIVATE_KEY_P8 }}
+        run: node iphone/ci/prepare-asc-key.cjs
+      - name: Choose an unused Apple build number
+        id: number
         env:
           REQUESTED_BUILD: ${{ inputs.build_number }}
-        run: BUILD_NUMBER="${REQUESTED_BUILD:-$((61 + GITHUB_RUN_NUMBER))}" bash iphone/ci/archive.sh
+        run: node iphone/ci/asc-builds.cjs next "$REQUESTED_BUILD"
+      - name: Archive and verify Eidola for iPhone
+        id: archive
+        env:
+          BUILD_NUMBER: ${{ steps.number.outputs.build }}
+        run: bash iphone/ci/archive.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: eidola-testflight-${{ github.run_id }}-${{ github.run_attempt }}
@@ -37,6 +63,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-      - name: Clean up exported artifacts
+      - name: Upload the verified IPA to Apple
+        if: ${{ !inputs.archive_only }}
+        id: upload
+        env:
+          BUILD_NUMBER: ${{ steps.number.outputs.build }}
+          APP_VERSION: ${{ steps.archive.outputs.version }}
+        run: node iphone/ci/upload-ipa.cjs "$RUNNER_TEMP/eidola-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/Eidola.ipa" "$BUILD_NUMBER" "$APP_VERSION"
+      - name: Wait for internal TestFlight availability
+        if: ${{ !inputs.archive_only }}
+        env:
+          BUILD_NUMBER: ${{ steps.number.outputs.build }}
+          APP_VERSION: ${{ steps.archive.outputs.version }}
+          UPLOAD_ID: ${{ steps.upload.outputs.upload_id }}
+        run: node iphone/ci/asc-builds.cjs report-processing "$BUILD_NUMBER" "$APP_VERSION" "$UPLOAD_ID"
+      - name: Clean up job credentials and exported artifacts
         if: always()
-        run: rm -rf "$RUNNER_TEMP/eidola-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        run: |
+          python3 "$HOME/.local/share/mac-mini-runner/hooks/cleanup-signing.py"
+          rm -rf "$RUNNER_TEMP/eidola-asc" "$RUNNER_TEMP/eidola-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

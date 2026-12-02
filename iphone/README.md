@@ -40,6 +40,20 @@ gh run list -R 3ginger/eidolaio_app --workflow ios-simulator.yml --limit 1
 
 ## TestFlight
 
-Run **iOS TestFlight archive** from main to build a device IPA on the Mac mini. The runner user must have access to an unlocked Apple Distribution identity and an installed App Store Connect profile for `io.eidola.app` (team `CB6V77L93X`) supporting Sign in with Apple and Associated Domains. The job selects a matching profile and uses the existing keychain. Choose a fresh build number above the one in App Store Connect if other workflows also upload Eidola.
+Changes under `iphone/` (except Markdown) or the TestFlight workflows pushed to `main` automatically queue **iOS TestFlight**. A small cloud job dispatches the release workflow on `main`, as required by the shared Mac mini hooks. It builds, signs, verifies and uploads the IPA, then waits up to 20 minutes for Apple to report `VALID` and `IN_BETA_TESTING`. The existing `inner` internal testing group automatically receives new builds. This does not submit an App Store release or external beta review.
 
-Run **iOS TestFlight upload** with the successful archive run ID and the build number in its summary. Configure `ASC_KEY_ID`, `ASC_ISSUER_ID` and the multiline `ASC_PRIVATE_KEY_P8` in the GitHub `testflight` environment using an active team API key authorized for Eidola. The upload workflow verifies the selected IPA and validates it with Apple. Check **Submit to TestFlight** to send that IPA for processing. Once processing completes, assign the build to your internal testing group if automatic distribution is off.
+From a cloud agent or any machine with repository Actions write access, the same complete pipeline can also be started explicitly:
+
+```sh
+gh workflow run ios-testflight-build.yml -R 3ginger/eidolaio_app --ref main
+gh run list -R 3ginger/eidolaio_app --workflow ios-testflight-build.yml --limit 3
+gh run watch RUN_ID -R 3ginger/eidolaio_app --exit-status
+```
+
+After pushing iOS changes, follow the automatically created run instead of dispatching a duplicate. Build numbers are selected above every existing Apple build and upload reservation, under the shared queue lock. A successful normal run means that internal TestFlight availability was confirmed; its summary links to the build. Signed IPA, dSYMs, checksums and source/build metadata are retained as an artifact for 14 days. Apple failures or processing timeouts fail the workflow; inspect the status before retrying an uncertain upload.
+
+The `testflight` GitHub environment is restricted to `main` and holds `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY_P8`, `IOS_DISTRIBUTION_P12_BASE64`, `IOS_DISTRIBUTION_P12_PASSWORD` and `IOS_PROVISION_PROFILE_BASE64`. The profile must be current, include the P12 certificate, identify team `CB6V77L93X` / `io.eidola.app`, and support Sign in with Apple and Associated Domains. Each job imports signing material into a temporary keychain and restores the previous keychain search list and profiles. Upload uses the App Store Connect API, following `ctale`'s working uploader, so no interactive keychain unlock or `altool` session is needed.
+
+The Mac mini must be awake, the `mac-mini-eidola-1` runner online, and the external APFS build disk mounted. Missing storage fails closed. Shared `cleanup-signing.py` must include Eidola's temporary signing files and `eidola-asc`; the hooks recover interrupted signing jobs. Renew expired signing credentials in the environment when necessary.
+
+For an intentional archive without delivery, set `archive_only=true` on the main workflow. **iOS TestFlight upload existing archive** remains available for such a successful run: pass its run ID and build number and `submit=true`. With `submit=false` it only verifies the downloaded IPA locally. Routine releases need neither this second workflow nor a separate upload approval.
