@@ -34,6 +34,7 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
     await new Promise(resolve => server.close(resolve))
     try {
       await pool.query('DELETE FROM eidola.posts WHERE user_id IN (SELECT id FROM eidola.users WHERE clerk_user_id = ANY($1))', [users])
+      await pool.query('DELETE FROM eidola.media_assets WHERE owner_id IN (SELECT id FROM eidola.users WHERE clerk_user_id = ANY($1))', [users])
       await pool.query('DELETE FROM eidola.users WHERE clerk_user_id = ANY($1)', [users])
     } finally {
       await pool.end()
@@ -59,7 +60,18 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
   const name = profiles[0].username
   await request('user/me', visitor)
   await post('user/' + name + '/follow', visitor)
-  const imageUrl = 'https://images.eidola.invalid/photo.jpg'
+  const mediaBase = 'https://api.eidola.io/api/upload/media/'
+  async function fixtureImage(owner, status = 'approved') {
+    const key = randomUUID()
+    await pool.query("INSERT INTO eidola.media_assets(key,owner_id,status,object_path,content_type,bytes) SELECT $1,id,$3,$1,'image/jpeg',1 FROM eidola.users WHERE clerk_user_id=$2", [key,owner,status])
+    return mediaBase + key
+  }
+  const imageUrl = await fixtureImage(users[0])
+  const visitorImage = await fixtureImage(users[1])
+  const blockedImage = await fixtureImage(users[0], 'rejected')
+  await post('posts', author, { type:'persistent',imageUrl: blockedImage },422)
+  await post('posts', visitor, { type:'persistent',imageUrl },422)
+  await post('posts', author, { type:'persistent',imageUrl:'https://example.invalid/unreviewed' },400)
   const location = { lat: 0, lng: 25 }
   const { id } = await post('posts', author, { type: 'persistent', imageUrl, location, tags: ['faces'] }, 201)
   const path = 'posts/' + id
@@ -72,18 +84,18 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
   await post(path + '/comments/' + comment.id + '/like', author)
   assert.equal((await request(path + '/comments', visitor))[0].likesCount, 1)
   assert.equal((await request(path, visitor)).likesCount, 1)
-  await post('chain/' + id + '/join', visitor, { photoUrl: imageUrl, userLat: 0, userLng: 26 }, 400)
-  await post('chain/' + id + '/join', visitor, { photoUrl: imageUrl, userLat: 0, userLng: 25 }, 201)
+  await post('chain/' + id + '/join', visitor, { photoUrl: visitorImage, userLat: 0, userLng: 26 }, 400)
+  await post('chain/' + id + '/join', visitor, { photoUrl: visitorImage, userLat: 0, userLng: 25 }, 201)
   assert.equal((await request('chain/' + id, author)).totalEntries, 1)
 
   for (const type of ['text', 'draw']) {
-    const drawing = { paths: [] }
+    const drawing = { dataUrl: imageUrl }
     const challenge = await post('posts', author, {
       type: 'challenge', imageUrl, isChallenge: true, challengeType: type,
       challengeDifficulty: 'easy', userCaption: 'face', userDrawing: drawing
     }, 201)
     const base = 'challenges/' + challenge.id
-    const answer = type === 'text' ? { textGuess: 'face' } : { drawingData: drawing }
+    const answer = type === 'text' ? { textGuess: 'face' } : { drawingData: { dataUrl: visitorImage } }
     const submission = await post(base + '/submit', visitor, answer, 201)
     assert.equal(submission.rank, 1)
     const saved = await request(base + '/my-submission', visitor)

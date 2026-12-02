@@ -18,27 +18,7 @@ const router = Router()
  */
 router.get('/native-callback', async (req: Request, res: Response) => {
   try {
-    console.log('[NativeAuth] Callback received, query:', JSON.stringify(req.query))
-
-    // Try to get the authenticated user from Clerk middleware
-    const auth = getAuth(req)
-    let userId = auth?.userId
-
-    // If Clerk middleware didn't authenticate, check for session ID in query params
-    if (!userId) {
-      const sessionId = req.query.__clerk_created_session as string
-      if (sessionId) {
-        console.log('[NativeAuth] Got session ID from query:', sessionId)
-        // Try to get the user from the session
-        try {
-          const session = await clerkClient.sessions.getSession(sessionId)
-          userId = session.userId
-          console.log('[NativeAuth] Got userId from session:', userId)
-        } catch (e) {
-          console.error('[NativeAuth] Failed to get session:', e)
-        }
-      }
-    }
+    const userId = getAuth(req)?.userId
 
     // If still no user, check for __clerk_ticket (handshake token)
     if (!userId) {

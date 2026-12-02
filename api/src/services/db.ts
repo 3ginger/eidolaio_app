@@ -4,12 +4,15 @@ import 'dotenv/config'
 const { Pool } = pg
 
 // Check if database is configured
-const hasDatabase = !!process.env.POSTGRES_URL
+const databaseUrl = process.env.POSTGRES_URL ? new URL(process.env.POSTGRES_URL.trim()) : null
+const hasDatabase = !!databaseUrl
+const ca = process.env.EIDOLA_DB_CA
+if (ca) databaseUrl?.searchParams.delete('sslmode')
 
 // Create connection pool only if database is configured
 const pool = hasDatabase ? new Pool({
-  connectionString: process.env.POSTGRES_URL,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+  connectionString: databaseUrl!.href,
+  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: true, ca } : false,
   max: 10,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,

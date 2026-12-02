@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express'
 import { requireAuth, optionalAuth } from '../middleware/auth.js'
 import { query, getOne, getMany, transaction } from '../services/db.js'
-import { moderateImage } from '../services/moderation.js'
+import { checkedDrawing, requireOwnedMedia, mediaFailure } from '../services/media.js'
 import { createNotification } from './notifications.js'
 import { POINTS, calculateConfessionPoints } from '../config/points.js'
 
@@ -154,7 +154,7 @@ router.post('/', requireAuth, async (req: Request, res: Response) => {
       userMarkedNsfw,
       location,
       address,
-      userDrawing,
+      userDrawing: rawDrawing,
       userCaption,
       isChallenge,
       challengeType,
@@ -168,19 +168,11 @@ router.post('/', requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Missing required fields: type, imageUrl' })
     }
 
-    // Run content moderation (async)
-    let moderationScore = null
-    let isNsfw = userMarkedNsfw || false
-
-    try {
-      moderationScore = await moderateImage(imageUrl)
-      // Auto-flag if high adult score and user didn't mark
-      if (moderationScore && moderationScore.adult > 0.7 && !userMarkedNsfw) {
-        isNsfw = true
-      }
-    } catch (err) {
-      console.error('Moderation error:', err)
-    }
+    await requireOwnedMedia(imageUrl, req.userId!)
+    if (thumbnailUrl != null) await requireOwnedMedia(thumbnailUrl, req.userId!)
+    const userDrawing = await checkedDrawing(rawDrawing, req.userId!)
+    const isNsfw = userMarkedNsfw === true
+    const moderationScore = null
 
     // Build location point if provided
     let locationPoint = null
@@ -250,6 +242,7 @@ router.post('/', requireAuth, async (req: Request, res: Response) => {
 
     res.status(201).json({ id: result })
   } catch (error) {
+    if (mediaFailure(error, res)) return
     console.error('Error creating post:', error)
     res.status(500).json({ error: 'Failed to create post' })
   }

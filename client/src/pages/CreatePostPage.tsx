@@ -241,7 +241,7 @@ export default function CreatePostPage() {
     }
   }
 
-  // Upload image to server via API (which uses Uploadthing)
+  // The API stores and reviews the image before returning a publishable URL.
   const uploadImage = async (file: File): Promise<string> => {
     const formData = new FormData()
     formData.append('file', file)

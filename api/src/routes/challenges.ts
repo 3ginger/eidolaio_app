@@ -1,3 +1,4 @@
+import { checkedDrawing, mediaFailure } from '../services/media.js'
 import { Router, Request, Response } from 'express'
 import { requireAuth, optionalAuth } from '../middleware/auth.js'
 import { query, getOne, getMany, transaction } from '../services/db.js'
@@ -181,6 +182,8 @@ router.post('/:id/submit', requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Text guess required for text challenges' })
     }
 
+    const savedDrawing = challenge.challenge_type === 'draw' ? await checkedDrawing(drawingData, req.userId!) : null
+
     // Calculate similarity score
     let similarityScore = 0
 
@@ -208,7 +211,7 @@ router.post('/:id/submit', requireAuth, async (req: Request, res: Response) => {
       await client.query(
         `INSERT INTO eidola.challenge_submissions (challenge_id, user_id, drawing_data, text_guess, similarity_score)
          VALUES ($1, $2, $3, $4, $5)`,
-        [challengeId, req.userId, JSON.stringify(drawingData ?? null), textGuess, similarityScore]
+        [challengeId, req.userId, JSON.stringify(savedDrawing), textGuess, similarityScore]
       )
 
       // Update submission count
@@ -251,6 +254,7 @@ router.post('/:id/submit', requireAuth, async (req: Request, res: Response) => {
       points: Math.floor(similarityScore * 100)
     })
   } catch (error) {
+    if (mediaFailure(error, res)) return
     console.error('Error submitting to challenge:', error)
     res.status(500).json({ error: 'Failed to submit to challenge' })
   }

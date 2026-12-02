@@ -1,3 +1,4 @@
+import { requireOwnedMedia, mediaFailure } from '../services/media.js'
 import { Router, Request, Response } from 'express'
 import { clerkClient } from '@clerk/express'
 import { requireAuth, optionalAuth } from '../middleware/auth.js'
@@ -97,6 +98,8 @@ router.patch('/me', requireAuth, async (req: Request, res: Response) => {
   try {
     const { username, displayName, avatarUrl, bio } = req.body
 
+    if (avatarUrl) await requireOwnedMedia(avatarUrl, req.userId!)
+
     // Check username uniqueness if changing
     if (username) {
       const existing = await getOne<{ id: number }>(
@@ -121,6 +124,7 @@ router.patch('/me', requireAuth, async (req: Request, res: Response) => {
 
     res.json({ success: true })
   } catch (error) {
+    if (mediaFailure(error, res)) return
     console.error('Error updating user:', error)
     res.status(500).json({ error: 'Failed to update user' })
   }
@@ -315,10 +319,12 @@ router.put('/me/interests', requireAuth, async (req: Request, res: Response) => 
 })
 
 // Sync user from Clerk webhook
-router.post('/sync', async (req: Request, res: Response) => {
+router.post('/sync', requireAuth, async (req: Request, res: Response) => {
   try {
     const { clerkUserId, username, displayName, avatarUrl } = req.body
 
+    if (clerkUserId !== req.clerkUserId) return res.status(403).json({error:'Invalid account'})
+    if (avatarUrl) await requireOwnedMedia(avatarUrl, req.userId!)
     if (!clerkUserId) {
       return res.status(400).json({ error: 'clerkUserId required' })
     }
@@ -335,6 +341,7 @@ router.post('/sync', async (req: Request, res: Response) => {
 
     res.json({ success: true })
   } catch (error) {
+    if (mediaFailure(error, res)) return
     console.error('Error syncing user:', error)
     res.status(500).json({ error: 'Failed to sync user' })
   }

@@ -1,3 +1,4 @@
+import { checkedDrawing, requireOwnedMedia, mediaFailure } from '../services/media.js'
 import { Router, Request, Response } from 'express'
 import { requireAuth } from '../middleware/auth.js'
 import { query, getOne, getMany, transaction } from '../services/db.js'
@@ -123,6 +124,9 @@ router.post('/:postId/join', requireAuth, async (req: Request, res: Response) =>
       }
     }
 
+    await requireOwnedMedia(photoUrl, req.userId!)
+    const userDrawing = await checkedDrawing(req.body.userDrawing, req.userId!)
+
     // Join the chain
     const result = await transaction(async (client) => {
       // Insert chain entry (position is auto-assigned by trigger)
@@ -140,7 +144,6 @@ router.post('/:postId/join', requireAuth, async (req: Request, res: Response) =>
       )
 
       // Create a linked post so it appears in the feed
-      const userDrawing = req.body.userDrawing || null
       await client.query(
         `INSERT INTO eidola.posts (
           user_id, type, image_url, user_caption, user_drawing,
@@ -183,6 +186,7 @@ router.post('/:postId/join', requireAuth, async (req: Request, res: Response) =>
       badge: getBadge(result.position)
     })
   } catch (error) {
+    if (mediaFailure(error, res)) return
     console.error('Error joining photo chain:', error)
     res.status(500).json({ error: 'Failed to join photo chain' })
   }

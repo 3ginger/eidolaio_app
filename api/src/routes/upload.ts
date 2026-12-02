@@ -1,85 +1,44 @@
-import { Router, Request, Response } from 'express'
-import { UTApi, UTFile } from 'uploadthing/server'
+import { getMany } from '../services/db.js'
+import { Router } from 'express'
 import multer from 'multer'
 import { requireAuth } from '../middleware/auth.js'
+import { deleteOwnedPhoto, delivery, mediaFailure, receivePhoto, retryOne } from '../services/media.js'
 
 const router = Router()
+const maxFileSize = 10 * 1024 * 1024
+const allowedTypes = ['image/jpeg','image/png','image/gif','image/webp']
+const upload = multer({storage:multer.memoryStorage(),limits:{fileSize:maxFileSize,files:1}})
 
-// Initialize Uploadthing API
-const utapi = new UTApi()
-
-// Configure multer for temporary memory storage
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB
-  },
-  fileFilter: (req, file, cb) => {
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
-    if (allowedTypes.includes(file.mimetype)) {
-      cb(null, true)
-    } else {
-      cb(new Error('Invalid file type'))
-    }
-  }
-})
-
-// Upload endpoint - uploads to Uploadthing
-router.post('/', requireAuth, upload.single('file'), async (req: Request, res: Response) => {
+router.post('/', requireAuth, upload.single('file'), async (req,res,next) => {
+  if (!req.file) return res.status(400).json({error:'No file uploaded'})
   try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'No file uploaded' })
-    }
-
-    // Create a UTFile from the buffer (proper Uploadthing Node.js API)
-    // First create a typed Blob, then wrap in UTFile
-    const blob = new Blob([req.file.buffer], { type: req.file.mimetype })
-    const file = new UTFile([blob], req.file.originalname)
-
-    // Upload to Uploadthing
-    const response = await utapi.uploadFiles([file])
-
-    if (!response[0]?.data) {
-      console.error('Uploadthing error:', response[0]?.error)
-      return res.status(500).json({ error: 'Upload to storage failed' })
-    }
-
-    const uploadedFile = response[0].data
-
-    res.json({
-      url: uploadedFile.ufsUrl || uploadedFile.url,
-      key: uploadedFile.key,
-      name: uploadedFile.name,
-      size: uploadedFile.size
-    })
-  } catch (error) {
-    console.error('Upload error:', error)
-    res.status(500).json({ error: 'Upload failed' })
-  }
+    const asset = await receivePhoto(req.file.buffer,req.userId!)
+    res.json({...asset,name:req.file.originalname})
+  } catch (error) { if (!mediaFailure(error,res)) next(error) }
 })
-
-// Delete file endpoint
-router.delete('/:key', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const { key } = req.params
-
-    await utapi.deleteFiles(key)
-
-    res.json({ success: true })
-  } catch (error) {
-    console.error('Delete error:', error)
-    res.status(500).json({ error: 'Delete failed' })
-  }
+router.get('/media/:key', async (req,res,next) => {
+  res.set('Cache-Control','private, no-store')
+  try { res.redirect(302,await delivery(req.params.key)) }
+  catch (error) { if (!mediaFailure(error,res)) next(error) }
 })
-
-// Get upload config (for client-side reference)
-router.get('/config', (req: Request, res: Response) => {
-  res.json({
-    maxFileSize: 10 * 1024 * 1024, // 10MB
-    allowedTypes: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
-    endpoint: '/api/upload'
-  })
+router.delete('/:key', requireAuth, async (req,res,next) => {
+  try { await deleteOwnedPhoto(req.params.key as string,req.userId!); res.json({success:true}) }
+  catch (error) { if (!mediaFailure(error,res)) next(error) }
 })
-
-
+router.get('/status', requireAuth, async (req,res,next) => {
+  res.set('Cache-Control','private, no-store')
+  try { res.json(await getMany("SELECT key,status,created_at AS \"createdAt\" FROM eidola.media_assets WHERE owner_id=$1 AND object_path LIKE 'uploads/%' AND status IN ('pending','rejected') ORDER BY created_at DESC LIMIT 50",[req.userId])) }
+  catch(error) { next(error) }
+})
+router.post('/:key/retry', requireAuth, async (req,res,next) => {
+  try { res.json({processed:await retryOne(req.params.key as string,req.userId)}) }
+  catch(error) { if (!mediaFailure(error,res)) next(error) }
+})
+router.get('/review-pending', async (req,res,next) => {
+  const secret=process.env.CRON_SECRET
+  if(!secret || req.headers.authorization!=='Bearer '+secret) return res.sendStatus(401)
+  try { res.json({processed:await retryOne()}) }
+  catch(error) { if (!mediaFailure(error,res)) next(error) }
+})
+router.get('/config', (_req,res) => { res.json({maxFileSize,allowedTypes,endpoint:'/api/upload'}) })
 export default router
