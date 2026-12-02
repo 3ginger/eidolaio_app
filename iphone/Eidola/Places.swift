@@ -161,6 +161,7 @@ struct ExploreScreen: View {
   @StateObject private var locator = Locator()
   @State private var list = false
   @State private var chosen: Int?
+  @State private var visibleRegion: MKCoordinateRegion?
   @State private var position: MapCameraPosition = .region(
     MKCoordinateRegion(
       center: CLLocationCoordinate2D(latitude: 51.505, longitude: -0.09),
@@ -199,25 +200,36 @@ struct ExploreScreen: View {
           }.padding(8)
         }
       } else {
-        Map(position: $position, selection: $chosen) {
-          UserAnnotation()
-          ForEach(posts) { post in
-            if let place = post.location {
-              Annotation(
-                "Discovery by @\(post.author ?? "unknown"): \(post.name)",
-                coordinate: place.coordinate, anchor: .bottom
-              ) {
-                Button {
-                  chosen = post.id
-                } label: {
-                  thumbnail(post).frame(width: 48, height: 48).clipShape(Circle())
-                    .overlay(Circle().strokeBorder(.white, lineWidth: 4))
-                    .shadow(radius: 3).overlay(alignment: .topTrailing) { count(post) }
-                }.buttonStyle(.plain).accessibilityLabel(post.name).accessibilityIdentifier(
-                  "eidola.marker.\(post.id)")
-              }.annotationTitles(.hidden).tag(post.id)
+        MapReader { proxy in
+          Map(position: $position) { UserAnnotation() }
+            .onMapCameraChange(frequency: .continuous) { visibleRegion = $0.region }
+            .overlay {
+              GeometryReader { geometry in
+                if visibleRegion != nil {
+                  ForEach(posts) { post in
+                    if let place = post.location,
+                      let point = proxy.convert(place.coordinate, to: .local),
+                      CGRect(origin: .zero, size: geometry.size).insetBy(dx: -24, dy: -48).contains(
+                        point)
+                    {
+                      Button {
+                        chosen = post.id
+                      } label: {
+                        thumbnail(post).frame(width: 48, height: 48).clipShape(Circle())
+                          .overlay(Circle().strokeBorder(.white, lineWidth: 4))
+                          .shadow(radius: 3).overlay(alignment: .topTrailing) { count(post) }
+                          .contentShape(Circle())
+                      }.buttonStyle(.plain)
+                        .accessibilityLabel(
+                          "Discovery by @\(post.author ?? "unknown"): \(post.name)"
+                        )
+                        .accessibilityIdentifier("eidola.marker.\(post.id)")
+                        .position(x: point.x, y: point.y - 24)
+                    }
+                  }
+                }
+              }
             }
-          }
         }.overlay(alignment: .bottom) {
           if let post = posts.first(where: { $0.id == chosen }) {
             HStack(alignment: .top) {

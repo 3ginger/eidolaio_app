@@ -156,7 +156,10 @@ struct Composer: View {
                 .foregroundStyle(.white)
                 .background(
                   LinearGradient(
-                    colors: [.orange, .purple], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    colors: [
+                      Color(red: 1, green: 0.55, blue: 0.26),
+                      Color(red: 0.61, green: 0.35, blue: 0.71),
+                    ], startPoint: .topLeading, endPoint: .bottomTrailing)
                 ).clipShape(RoundedRectangle(cornerRadius: 16))
             }
             PhotosPicker(selection: $selection, matching: .images) {
@@ -199,6 +202,8 @@ struct Composer: View {
     }
     .disabled(submitting)
     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+    .toolbarBackground(Color(.systemBackground), for: .navigationBar)
+    .toolbarBackground(.visible, for: .navigationBar)
     .toolbar {
       ToolbarItemGroup(placement: .topBarLeading) {
         Button {
@@ -289,7 +294,7 @@ struct Composer: View {
     }
   }
   @ViewBuilder private var details: some View {
-    Text("Title").font(.headline)
+    Text("Title (optional)").font(.headline)
     TextField("Give your discovery a name", text: $draft.title).textFieldStyle(.roundedBorder)
     Text("Post Type").font(.headline)
     HStack(spacing: 8) {
