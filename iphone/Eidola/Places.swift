@@ -86,51 +86,99 @@ struct ExploreScreen: View {
     @StateObject private var locator = Locator()
     @State private var list = false
     @State private var chosen: Int?
-    @State private var revision = 0
+    @State private var position: MapCameraPosition = .region(MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 51.505, longitude: -0.09),
+        span: MKCoordinateSpan(latitudeDelta: 30, longitudeDelta: 30)))
+
     var body: some View {
-        VStack {
-            Picker("View", selection: $list) {
-                Text("Map").tag(false)
-                Text("List").tag(true)
-            }
-            .pickerStyle(.segmented).padding(.horizontal)
-            Resource(
-                key: "\(locator.place?.query ?? [:])-\(revision)",
-                load: {
-                    try await API.fetch("feed/map", locator.place?.query ?? [:])
-                }
-            ) { (posts: [Post]) in
-                if posts.isEmpty {
-                    ContentUnavailableView("No discoveries here yet", systemImage: "map")
-                } else if list {
-                    List(posts) { post in
-                        NavigationLink(post.title ?? post.address ?? "Discovery") { PostScreen(id: post.id) }
-                    }
-                } else {
-                    Map(selection: $chosen) {
-                        UserAnnotation()
+        Resource(key: "\(locator.place?.lat ?? 0)-\(locator.place?.lng ?? 0)") {
+            try await API.fetch("feed/map", locator.place?.query ?? [:])
+        } content: { (posts: [Post]) in
+            if posts.isEmpty {
+                ContentUnavailableView("No discoveries yet", systemImage: "mappin",
+                    description: Text("Be the first to share a pareidolia discovery in your area!"))
+            } else if list {
+                ScrollView {
+                    LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 8) {
                         ForEach(posts) { post in
-                            if let place = post.location {
-                                Marker(post.title ?? "Discovery", coordinate: place.coordinate).tag(post.id)
-                            }
+                            NavigationLink { PostScreen(id: post.id) } label: {
+                                Color.clear.aspectRatio(1, contentMode: .fit).overlay {
+                                    thumbnail(post)
+                                }.overlay(alignment: .bottomLeading) {
+                                    VStack(alignment: .leading) {
+                                        Text("@"+(post.author ?? ""))
+                                        if let address = post.address { Label(address, systemImage: "mappin") }
+                                    }.font(.caption).foregroundStyle(.white).lineLimit(1).padding(8)
+                                        .frame(maxWidth: .infinity,alignment: .leading)
+                                        .background(LinearGradient(colors: [.clear,.black.opacity(0.7)],startPoint: .top,endPoint: .bottom))
+                                }.overlay(alignment:.topTrailing) { count(post) }.clipShape(RoundedRectangle(cornerRadius:12))
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(8)
+                }
+            } else {
+                Map(position: $position) {
+                    UserAnnotation()
+                    ForEach(posts) { post in
+                        if let place = post.location {
+                            Annotation(post.title ?? "Discovery", coordinate: place.coordinate) {
+                                Button {
+                                    chosen = chosen == post.id ? nil : post.id
+                                } label: {
+                                    thumbnail(post).frame(width:48,height:48).clipShape(Circle())
+                                        .overlay(Circle().strokeBorder(.white,lineWidth:4))
+                                        .shadow(radius:3).overlay(alignment:.topTrailing) {count(post)}
+                                }.buttonStyle(.plain).accessibilityLabel(post.name)
+                            }.annotationTitles(.hidden)
                         }
                     }
-                    if let id = chosen { NavigationLink("Open selected discovery") { PostScreen(id: id) }.padding() }
+                }.safeAreaInset(edge:.bottom) {
+                    if let post = posts.first(where: { $0.id == chosen }) {
+                        HStack(alignment:.top) {
+                            NavigationLink { PostScreen(id: post.id) } label: {
+                                HStack {
+                                    thumbnail(post).frame(width:96,height:84).clipped().cornerRadius(8)
+                                    VStack(alignment:.leading,spacing:4) {
+                                        Text(post.title ?? "What do you see?").font(.headline)
+                                        Text("by @"+(post.author ?? "")).font(.subheadline)
+                                        if let address = post.address { Text(address).font(.caption) }
+                                    }.foregroundStyle(.primary)
+                                    Spacer()
+                                }
+                            }.buttonStyle(.plain)
+                            Button { chosen = nil } label: {Image(systemName:"xmark.circle.fill")}
+                                .accessibilityLabel("Close preview")
+                        }.padding(12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:14)).padding(8)
+                    }
                 }
             }
-        }.navigationTitle("Explore")
+        }.navigationTitle("Explore").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                Button {
-                    locator.request()
-                } label: {
-                    Label("Nearby", systemImage: "location")
-                }
-                Button {
-                    revision += 1
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-            }.errorAlert($locator.error)
+                Picker("View",selection:$list) {
+                    Image(systemName:"map").tag(false).accessibilityLabel("Map")
+                    Image(systemName:"list.bullet").tag(true).accessibilityLabel("List")
+                }.pickerStyle(.segmented).frame(width:100)
+            }
+            .task { locator.request() }
+            .onChange(of:locator.place) { _,place in
+                if let place { position = .region(MKCoordinateRegion(center:place.coordinate,latitudinalMeters:4500,longitudinalMeters:4500)) }
+            }
+    }
+
+    private func thumbnail(_ post: Post) -> some View {
+        GeometryReader { size in
+            AsyncImage(url:post.thumbnailUrl ?? post.imageUrl) { image in
+                image.resizable().scaledToFill()
+            } placeholder: { Color(.secondarySystemBackground) }
+                .frame(width:size.size.width,height:size.size.height)
+                .blur(radius:post.isNsfw == true ? 12 : 0).clipped()
+        }
+    }
+    @ViewBuilder private func count(_ post: Post) -> some View {
+        if let visits = post.checkinsCount, visits > 0 {
+            Text("\(visits)").font(.caption2.bold()).foregroundStyle(.white)
+                .padding(4).background(Color.orange,in:Capsule())
+        }
     }
 }
 
@@ -173,7 +221,7 @@ struct ChainScreen: View {
         }.navigationTitle("Photo chain")
             .task { locator.request() }
             .errorAlert($locator.error)
-            .sheet(isPresented: $compose) {
+            .fullScreenCover(isPresented: $compose) {
                 NavigationStack {
                     Composer(chainID: id, checkIn: locator.place) { _ in
                         compose = false

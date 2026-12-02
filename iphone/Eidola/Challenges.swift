@@ -5,7 +5,8 @@ struct ChallengesScreen: View {
     @State private var filter = "all"
     @State private var revision = 0
     var body: some View {
-        List {
+        ScrollView {
+          LazyVStack(spacing:12) {
             Picker("Answer type", selection: $filter) {
                 Text("All").tag("all")
                 Text("Drawing").tag("draw")
@@ -16,15 +17,28 @@ struct ChallengesScreen: View {
                 NavigationLink {
                     PostScreen(id: post.id)
                 } label: {
-                    VStack(alignment: .leading) {
-                        Text(post.title ?? "Challenge").font(.headline)
-                        Text(
-                            "\(post.challengeType ?? "") · \(post.challengeDifficulty ?? "") · \(post.submissionsCount ?? 0) entries"
-                        )
-                        if post.hasSubmitted == true { Label("Answered", systemImage: "checkmark.circle") }
-                    }
+                    VStack(alignment: .leading,spacing:0) {
+                        DiscoveryThumbnail(post:post,ratio:16/9)
+                            .overlay(alignment:.topLeading) {
+                                Label(post.challengeType == "draw" ? "Draw" : "Guess",systemImage:post.challengeType == "draw" ? "pencil" : "textformat")
+                                    .font(.caption.bold()).padding(6).background(.regularMaterial,in:Capsule()).padding(8)
+                            }.overlay(alignment:.topTrailing) {
+                                if let difficulty=post.challengeDifficulty { Text(difficulty.capitalized).font(.caption.bold())
+                                    .padding(6).background(.regularMaterial,in:Capsule()).padding(8) }
+                            }
+                        VStack(alignment:.leading,spacing:6) {
+                            Text(post.title ?? "What do you see?").font(.headline)
+                            HStack {
+                                Text("by @"+(post.author ?? "")); Spacer()
+                                Text("\(post.submissionsCount ?? 0) submissions")
+                            }.font(.caption).foregroundStyle(.secondary)
+                            if post.hasSubmitted == true { Label("Completed",systemImage:"checkmark.circle.fill").foregroundStyle(.green) }
+                        }.padding(12)
+                    }.background(Color(.secondarySystemBackground),in:RoundedRectangle(cornerRadius:16))
+                        .clipShape(RoundedRectangle(cornerRadius:16))
                 }
             }
+          }.padding(.horizontal)
         }.navigationTitle("Challenges").refreshable { revision += 1 }
     }
 }

@@ -4,6 +4,7 @@ struct FeedCard: View {
     let post: Post
     @State private var annotated = false
     @State private var refreshed: Post?
+    @State private var failure: String?
     private var current: Post { refreshed ?? post }
     private func refresh() async throws { refreshed = try await API.fetch("posts/\(post.id)") }
     private func act(_ verb: String) async throws {
@@ -12,13 +13,42 @@ struct FeedCard: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let author = post.author {
-                NavigationLink("@\(author)") { ProfileScreen(username: author) }.font(.headline)
+            HStack {
+                if let author = post.author {
+                    NavigationLink {
+                        ProfileScreen(username:author)
+                    } label: {
+                        HStack {
+                            if let avatar=post.user?.avatarUrl {
+                                AsyncImage(url:avatar) { image in image.resizable().scaledToFill() } placeholder: {Color.secondary.opacity(0.1)}
+                                    .frame(width:34,height:34).clipShape(Circle())
+                            } else {
+                                Text(String(author.prefix(1)).uppercased()).font(.headline)
+                                    .frame(width:34,height:34).background(.thinMaterial,in:Circle())
+                            }
+                            VStack(alignment:.leading) {
+                                Text(author).font(.headline)
+                                if let address=post.address { Label(address,systemImage:"mappin").font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                }
+                Spacer()
+                if post.isChallenge == true {Image(systemName:"trophy").foregroundStyle(.purple)}
+                if let end=post.expiresAt {Label(displayDate(end),systemImage:"clock").font(.caption)}
             }
-            Photo(url: post.imageUrl, drawing: annotated ? post.userDrawing : nil, sensitive: post.isNsfw == true)
-            if post.userDrawing?.dataUrl != nil && post.isChallenge != true {
-                Toggle("Show drawing", isOn: $annotated)
-            }
+            Photo(url:post.imageUrl,drawing:annotated ? post.userDrawing : nil,sensitive:post.isNsfw == true)
+                .frame(maxWidth:.infinity).overlay(alignment:.bottomTrailing) {
+                    if post.userDrawing?.dataUrl != nil && post.isChallenge != true {
+                        Button { annotated.toggle() } label: {
+                            Image(systemName:annotated ? "photo" : "pencil.tip").padding(10).background(.regularMaterial,in:Circle())
+                        }.accessibilityLabel(annotated ? "Show original" : "Show drawing").padding(10)
+                    }
+                }
+                .simultaneousGesture(TapGesture(count:2).onEnded {
+                    guard current.isLiked != true else { return }
+                    Task { do {try await act("like")} catch {failure=error.localizedDescription} }
+                })
             NavigationLink {
                 PostScreen(id: post.id)
             } label: {
@@ -53,6 +83,10 @@ struct FeedCard: View {
                         title: "Sus · \(current.susCount ?? 0)", icon: current.isSus == true ? "flag.fill" : "flag"
                     ) { try await act("sus") }
                 }
+                if let real=current.realCount, let sus=current.susCount, real+sus>0 {
+                    ProgressView(value:Double(real),total:Double(real+sus)).tint(.green)
+                        .accessibilityLabel("Real votes").accessibilityValue("\(real) of \(real+sus)")
+                }
                 if current.isOwner == true && (current.realCount ?? 0) + (current.susCount ?? 0) > 0 {
                     Confession(path: "posts/\(post.id)") { Task { try? await refresh() } }
                 }
@@ -60,7 +94,7 @@ struct FeedCard: View {
             if post.type == "persistent" {
                 NavigationLink("Photo chain") { ChainScreen(id: current.chainParentId ?? post.id) }
             }
-        }.padding(.vertical, 8).buttonStyle(.borderless)
+        }.padding(.vertical, 8).buttonStyle(.borderless).errorAlert($failure)
     }
 }
 

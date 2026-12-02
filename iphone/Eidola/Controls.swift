@@ -82,6 +82,7 @@ struct PagedRows<Item: Decodable & Identifiable, Row: View>: View where Item.ID 
     let path: String
     var query: [String: String] = [:]
     var refreshID = 0
+    var gridColumns: Int?
     var accepts: (Item) -> Bool = { _ in true }
     @ViewBuilder let row: (Item) -> Row
     @State private var items: [Item] = []
@@ -114,7 +115,11 @@ struct PagedRows<Item: Decodable & Identifiable, Row: View>: View where Item.ID 
 
     var body: some View {
         Section {
-            ForEach(items.filter(accepts)) { item in row(item) }
+            if let gridColumns {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(),spacing: 2), count:gridColumns),spacing:2) {
+                    ForEach(items.filter(accepts)) { item in row(item) }
+                }
+            } else { ForEach(items.filter(accepts)) { item in row(item) } }
             if busy {
                 ProgressView()
             } else if let error {
@@ -148,7 +153,7 @@ struct Photo: View {
         } else if let bytes = drawing?.imageBytes, let image = UIImage(data: bytes) {
             Image(uiImage: image).resizable().scaledToFit()
         } else {
-            AsyncImage(url: url) { phase in
+            AsyncImage(url: drawing?.dataUrl.flatMap { $0.hasPrefix("https://") ? URL(string: $0) : nil } ?? url) { phase in
                 switch phase {
                 case .success(let image): image.resizable().scaledToFit()
                 case .failure: Label("Photo unavailable", systemImage: "photo")
@@ -156,5 +161,21 @@ struct Photo: View {
                 }
             }
         }
+    }
+}
+
+
+struct DiscoveryThumbnail: View {
+    let post: Post
+    var ratio: CGFloat = 1
+    var body: some View {
+        Color.clear.aspectRatio(ratio,contentMode:.fit).overlay {
+            GeometryReader { frame in
+                AsyncImage(url:post.thumbnailUrl ?? post.imageUrl) { image in image.resizable().scaledToFill() }
+                    placeholder: { Color(.secondarySystemBackground) }
+                    .frame(width:frame.size.width,height:frame.size.height)
+                    .blur(radius:post.isNsfw == true ? 12 : 0).clipped()
+            }
+        }.clipped()
     }
 }

@@ -22,13 +22,16 @@ enum API {
         for part in path.split(separator: "/") { url.appendPathComponent(String(part)) }
         var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         if !query.isEmpty { parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
-        guard let endpoint = parts.url, let token = try await Clerk.shared.auth.getToken() else {
+        guard let endpoint = parts.url else {
             throw ServiceError(message: "Sign in to continue.")
         }
         var request = URLRequest(url: endpoint)
         request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let publicRead = method == "GET" && ["feed/map","user/tags/all"].contains(path)
+        if let token = try await Clerk.shared.auth.getToken() {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else if !publicRead { throw ServiceError(message: "Sign in to continue.") }
         return request
     }
 

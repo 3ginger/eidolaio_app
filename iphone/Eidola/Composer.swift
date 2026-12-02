@@ -11,6 +11,7 @@ private struct Draft: Codable {
     var tags: [String] = []
     var sensitive = false
     var hours = 24
+    var challengeEnabled: Bool?
     var challenge = "draw"
     var difficulty = "medium"
     var place: Place?
@@ -31,9 +32,9 @@ struct Composer: View {
     @State private var drawing = PKDrawing()
     @State private var selection: PhotosPickerItem?
     @State private var camera = false
-    @State private var cropping = false
+    private enum Step { case upload, position, draw, details }
+    @State private var step: Step = .upload
     @State private var locating = false
-    @State private var editing = false
     @State private var leaving = false
     @State private var error: String?
     @State private var uploaded: URL?
@@ -47,13 +48,14 @@ struct Composer: View {
     }
     func pick(_ image: UIImage) {
         source = image
-        cropping = true
+        step = .position
     }
     func restore() {
         guard let data = try? Data(contentsOf: draftURL),
             let saved = try? JSONDecoder().decode(Draft.self, from: data)
         else { return }
         draft = saved
+        if saved.image != nil { step = .details }
         photo = saved.image.flatMap { UIImage(data: $0) }
         if let ink = saved.strokes { drawing = (try? PKDrawing(data: ink)) ?? PKDrawing() }
     }
@@ -93,11 +95,13 @@ struct Composer: View {
             body["type"] = draft.type
             body["userMarkedNsfw"] = draft.sensitive
             body["tags"] = draft.tags
-            body["isChallenge"] = draft.type == "challenge"
-            switch draft.type {
-            case "challenge":
+            body["isChallenge"] = isChallenge
+            if isChallenge {
                 body["challengeType"] = draft.challenge
                 body["challengeDifficulty"] = draft.difficulty
+            }
+            switch draft.type {
+            case "challenge": break
             case "temporary":
                 body["expiresAt"] = ISO8601DateFormatter().string(
                     from: Date().addingTimeInterval(Double(draft.hours) * 3600))
@@ -114,36 +118,95 @@ struct Composer: View {
         published(destination)
     }
 
+    private var isChallenge: Bool { draft.type == "challenge" || draft.challengeEnabled == true }
+    private var title: String {
+        switch step {
+        case .upload: return ""
+        case .position: return "Position your image"
+        case .draw: return "Draw what you see"
+        case .details: return chainID == nil ? "Post Details" : "Join Chain"
+        }
+    }
+
     var body: some View {
-        Form {
-            Section {
+        Group {
+            switch step {
+            case .upload:
+                VStack(spacing: 16) {
+                    if let chainID { chainContext(chainID) }
+                    Text(chainID == nil ? "What did you spot?" : "Add your photo").font(.title.bold())
+                    Text(chainID == nil ? "Take a photo or upload an image of a pareidolia you’ve discovered" :
+                            "Take a photo at this location to join the chain")
+                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                    HStack(spacing: 16) {
+                        Button {
+                            if UIImagePickerController.isSourceTypeAvailable(.camera) { camera = true }
+                            else { error = "The camera is unavailable on this device." }
+                        } label: {
+                            sourceTile("Camera", icon: "camera")
+                                .foregroundStyle(.white)
+                                .background(LinearGradient(colors: [.orange, .purple], startPoint: .topLeading, endPoint: .bottomTrailing)).clipShape(RoundedRectangle(cornerRadius: 16))
+                        }
+                        PhotosPicker(selection: $selection, matching: .images) {
+                            sourceTile("Gallery", icon: "square.and.arrow.up")
+                                .foregroundStyle(.primary).background(Color(.secondarySystemBackground)).clipShape(RoundedRectangle(cornerRadius: 16))
+                        }
+                    }.buttonStyle(.plain).padding(.top, 10)
+                }.padding(24)
+            case .position:
+                if let image = source ?? photo {
+                    CropStudio(photo: image) { image in
+                        photo = image
+                        drawing = PKDrawing()
+                        uploaded = nil
+                        step = .draw
+                    }
+                }
+            case .draw:
                 if let photo {
-                    PhotoPreview(photo: photo, drawing: drawing)
-                    Button("Edit drawing") { editing = true }
+                    InkStudio(photo: photo, drawing: $drawing)
+                        .padding(.horizontal).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                PhotosPicker(selection: $selection, matching: .images) { Label("Choose photo", systemImage: "photo") }
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button("Take photo") { camera = true }
-                }
-            }
-            if photo != nil {
-                TextField("What do you see?", text: $draft.caption, axis: .vertical)
-                if chainID == nil { details }
-                TaskButton(title: chainID == nil ? "Publish discovery" : "Join chain") { try await publish() }
-                    .disabled(
-                        draft.type == "challenge"
-                            && (draft.challenge == "draw"
-                                ? drawing.strokes.isEmpty
-                                : draft.caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    )
-            }
-        }.disabled(submitting)
-            .navigationTitle(chainID == nil ? "New discovery" : "Join photo chain")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { if photo == nil { dismiss() } else { leaving = true } }.disabled(submitting)
+            case .details:
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if let chainID { chainContext(chainID) }
+                        if let photo { PhotoPreview(photo: photo, drawing: drawing).frame(maxWidth: .infinity, maxHeight: 220) }
+                        Text("What do you see?").font(.headline)
+                        TextField("I see a face in this cloud…", text: $draft.caption, axis: .vertical)
+                            .textFieldStyle(.roundedBorder)
+                        if chainID == nil { details }
+                    }.padding()
                 }
             }
+        }
+        .disabled(submitting)
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarLeading) {
+                Button { if step == .upload { dismiss() } else { leaving = true } } label: {
+                    Image(systemName: "xmark")
+                }.accessibilityLabel("Close")
+                if step != .upload {
+                    Button {
+                        switch step {
+                        case .details: step = .draw
+                        case .draw: step = .position
+                        case .position: step = .upload; selection = nil
+                        case .upload: break
+                        }
+                    } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Back")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if step == .draw { Button("Next") { step = .details } }
+                if step == .details {
+                    TaskButton(title: chainID == nil ? "Post" : "Join") { try await publish() }
+                        .disabled(isChallenge && (draft.challenge == "draw" ? drawing.strokes.isEmpty :
+                            draft.caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                }
+            }
+        }
             .interactiveDismissDisabled(photo != nil || submitting)
             .confirmationDialog("Keep this discovery?", isPresented: $leaving) {
                 Button("Save draft") {
@@ -157,27 +220,7 @@ struct Composer: View {
                     dismiss()
                 }
             }
-            .sheet(isPresented: $camera, onDismiss: { if source != nil { cropping = true } }) {
-                CameraPicker { image in source = image }
-            }
-            .sheet(isPresented: $cropping, onDismiss: { source = nil }) {
-                if let source {
-                    CropStudio(photo: source) { image in
-                        photo = image
-                        drawing = PKDrawing()
-                        uploaded = nil
-                        cropping = false
-                    }
-                }
-            }
-            .sheet(isPresented: $editing) {
-                if let photo {
-                    NavigationStack {
-                        InkStudio(photo: photo, drawing: $drawing).padding().navigationTitle("Draw what you see")
-                            .toolbar { Button("Done") { editing = false } }
-                    }
-                }
-            }
+            .sheet(isPresented: $camera) { CameraPicker { pick($0) } }
             .sheet(isPresented: $locating) { LocationPicker(place: $draft.place, address: $draft.address) }
             .task {
                 restore()
@@ -195,11 +238,34 @@ struct Composer: View {
             }.errorAlert($error)
     }
 
+    private func sourceTile(_ title: String, icon: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon).font(.title)
+            Text(title).font(.headline)
+        }.frame(width: 108, height: 108).contentShape(Rectangle())
+    }
+    private func chainContext(_ id: Int) -> some View {
+        Resource(load: { try await API.fetch("posts/\(id)") }) { (post: Post) in
+            HStack {
+                AsyncImage(url: post.thumbnailUrl ?? post.imageUrl) { image in image.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.1) }
+                    .frame(width: 48,height: 48).clipped().cornerRadius(8)
+                VStack(alignment: .leading) {
+                    Text("Joining Photo Chain").font(.caption)
+                    Text(post.name).font(.headline)
+                }
+                Spacer()
+            }.padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
     @ViewBuilder private var details: some View {
-        TextField("Title", text: $draft.title)
+        Text("Title").font(.headline)
+        TextField("Give your discovery a name", text: $draft.title).textFieldStyle(.roundedBorder)
+        Text("Post Type").font(.headline)
         Picker("Post type", selection: $draft.type) {
             ForEach(["persistent", "temporary", "challenge"], id: \.self) { Text($0.capitalized).tag($0) }
         }
+        .pickerStyle(.segmented)
+        .onChange(of: draft.type) { _, _ in draft.challengeEnabled = false }
         switch draft.type {
         case "persistent":
             Button(draft.place == nil ? "Add location" : "Edit location") { locating = true }
@@ -208,7 +274,12 @@ struct Composer: View {
             Picker("Expires in", selection: $draft.hours) {
                 ForEach([1, 6, 24, 72, 168], id: \.self) { Text("\($0) hours").tag($0) }
             }
-        default:
+        default: EmptyView()
+        }
+        if draft.type != "challenge" {
+            Toggle("Challenge Mode", isOn: Binding(get: { draft.challengeEnabled == true }, set: {draft.challengeEnabled = $0}))
+        }
+        if isChallenge {
             Picker("Answer with", selection: $draft.challenge) {
                 Text("Drawing").tag("draw")
                 Text("Text").tag("text")

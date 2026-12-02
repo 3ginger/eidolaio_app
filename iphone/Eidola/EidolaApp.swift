@@ -9,7 +9,20 @@ struct EidolaApp: App {
         Clerk.configure(publishableKey: key)
     }
     var body: some Scene {
-        WindowGroup { SessionView().environment(Clerk.shared).tint(Color(red: 0.66, green: 0.27, blue: 0.07)) }
+        WindowGroup {
+            root.environment(Clerk.shared).tint(Color(red: 0.82, green: 0.34, blue: 0.12))
+        }
+    }
+    @ViewBuilder private var root: some View {
+        #if targetEnvironment(simulator)
+        switch ProcessInfo.processInfo.environment["EIDOLA_REFERENCE_SCENE"] {
+        case "create": NavigationStack { Composer { _ in } }
+        case "explore": NavigationStack { ExploreScreen() }
+        default: SessionView()
+        }
+        #else
+        SessionView()
+        #endif
     }
 }
 
@@ -149,7 +162,7 @@ struct Home: View {
             NavigationStack { ChallengesScreen() }.tabItem { Label("Challenges", systemImage: "trophy") }.tag(2)
             NavigationStack { ProfileScreen(username: nil) }.tabItem { Label("Profile", systemImage: "person") }.tag(3)
         }
-        .sheet(isPresented: $compose) {
+        .fullScreenCover(isPresented: $compose) {
             NavigationStack {
                 Composer { id in
                     compose = false

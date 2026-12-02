@@ -12,14 +12,16 @@ struct ProfileScreen: View {
                 try await API.fetch("user/\(username ?? "me")")
             }
         ) { (user: Profile) in
-            List {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
                     if let avatar = user.avatarUrl { Photo(url: avatar).frame(height: 72).clipShape(Circle()) }
                     Text(user.displayName ?? user.username).font(.title2.bold())
                     Text("@\(user.username)").foregroundStyle(.secondary)
                     if let bio = user.bio { Text(bio) }
-                    Text("\(user.points) points · \(user.postsCount) posts")
-                    Text("\(user.followersCount) followers · \(user.followingCount) following")
+                    HStack {
+                        stat("Posts",user.postsCount); stat("Followers",user.followersCount)
+                        stat("Following",user.followingCount); stat("Points",user.points)
+                    }
                     if username == nil {
                         NavigationLink("Settings") { SettingsScreen(profile: user) { revision += 1 } }
                         if user.isAdmin == true { NavigationLink("Moderation") { AdminScreen() } }
@@ -33,13 +35,13 @@ struct ProfileScreen: View {
                             }
                         }
                     }
-                }
-                Section {
+                }.padding()
+                VStack {
                     Picker("Discoveries", selection: $tab) {
                         ForEach(["Posts", "Challenges", "Check-ins"], id: \.self) { Text($0).tag($0) }
                     }.pickerStyle(.segmented)
                     PagedRows(
-                        path: "user/\(user.username)/posts", refreshID: revision,
+                        path: "user/\(user.username)/posts", refreshID: revision, gridColumns: 3,
                         accepts: { (post: Post) in
                             tab == "Posts" || post.type == (tab == "Challenges" ? "challenge" : "persistent")
                         }
@@ -47,16 +49,19 @@ struct ProfileScreen: View {
                         NavigationLink {
                             PostScreen(id: post.id)
                         } label: {
-                            VStack(alignment: .leading) {
-                                Photo(url: post.thumbnailUrl ?? post.imageUrl, sensitive: post.isNsfw == true)
-                                Text("\(post.likesCount ?? 0) likes · \(post.commentsCount ?? 0) comments")
-                            }
+                            DiscoveryThumbnail(post:post)
+                                .accessibilityLabel(post.name)
                         }
                     }
                 }
             }.navigationTitle("Profile").refreshable { revision += 1 }
         }
     }
+    private func stat(_ label:String, _ count:Int) -> some View {
+        VStack { Text("\(count)").font(.headline); Text(label).font(.caption).foregroundStyle(.secondary) }
+            .frame(maxWidth:.infinity)
+    }
+
 }
 
 struct SettingsScreen: View {
