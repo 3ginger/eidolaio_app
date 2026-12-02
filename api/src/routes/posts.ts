@@ -19,7 +19,8 @@ interface PostRow {
   user_marked_nsfw: boolean
   moderation_status: string
   moderation_score: object | null
-  location: string | null
+  latitude: number | null
+  longitude: number | null
   address: string | null
   user_drawing: object | null
   user_caption: string | null
@@ -68,7 +69,7 @@ router.get('/', optionalAuth, async (req: Request, res: Response) => {
     whereClause += ` AND COALESCE(u.is_test_user, false) = false`
 
     const posts = await getMany<PostRow>(
-      `SELECT p.*,
+      `SELECT p.*, ST_Y(p.location::geometry) AS latitude, ST_X(p.location::geometry) AS longitude,
               u.username, u.display_name, u.avatar_url,
               ${req.userId ? `EXISTS(SELECT 1 FROM eidola.likes WHERE post_id = p.id AND user_id = $${paramIndex}) as is_liked` : 'false as is_liked'},
               ${req.userId ? `EXISTS(SELECT 1 FROM eidola.sus WHERE post_id = p.id AND user_id = $${paramIndex}) as is_sus` : 'false as is_sus'},
@@ -98,7 +99,7 @@ router.get('/:id', optionalAuth, async (req: Request, res: Response) => {
     const postId = parseInt(req.params.id as string)
 
     const post = await getOne<PostRow & { is_owner: boolean; poster_is_test_user: boolean; has_submitted: boolean }>(
-      `SELECT p.*,
+      `SELECT p.*, ST_Y(p.location::geometry) AS latitude, ST_X(p.location::geometry) AS longitude,
               u.username, u.display_name, u.avatar_url,
               COALESCE(u.is_test_user, false) as poster_is_test_user,
               ${req.userId ? 'EXISTS(SELECT 1 FROM eidola.likes WHERE post_id = p.id AND user_id = $2) as is_liked' : 'false as is_liked'},
@@ -183,7 +184,11 @@ router.post('/', requireAuth, async (req: Request, res: Response) => {
 
     // Build location point if provided
     let locationPoint = null
-    if (location?.lat && location?.lng) {
+    if (location != null) {
+      if (!Number.isFinite(location.lat) || Math.abs(location.lat) > 90 ||
+          !Number.isFinite(location.lng) || Math.abs(location.lng) > 180) {
+        return res.status(400).json({ error: 'Invalid location coordinates' })
+      }
       locationPoint = `POINT(${location.lng} ${location.lat})`
     }
 
@@ -705,7 +710,7 @@ function formatPost(post: PostRow) {
     userMarkedNsfw: post.user_marked_nsfw,
     moderationStatus: post.moderation_status,
     moderationScore: post.moderation_score,
-    location: post.location ? parseLocation(post.location) : null,
+    location: post.latitude != null && post.longitude != null ? { lat: post.latitude, lng: post.longitude } : null,
     address: post.address,
     userDrawing: post.user_drawing,
     userCaption: post.user_caption,
@@ -732,15 +737,6 @@ function formatPost(post: PostRow) {
     isSus: post.is_sus,
     isReal: post.is_real
   }
-}
-
-function parseLocation(locationStr: string): { lat: number; lng: number } | null {
-  // Parse PostGIS POINT format
-  const match = locationStr.match(/POINT\(([^ ]+) ([^)]+)\)/)
-  if (match) {
-    return { lng: parseFloat(match[1]), lat: parseFloat(match[2]) }
-  }
-  return null
 }
 
 export default router

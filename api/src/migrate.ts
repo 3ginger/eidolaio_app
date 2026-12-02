@@ -1,23 +1,15 @@
-// Database migration script
-import { readFileSync, readdirSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
-import pool from './services/db.js'
-import 'dotenv/config'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import pool, { transaction } from './services/db.js'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
+const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), '../migrations')
 
 async function migrate() {
-  console.log('Running database migrations...')
-
-  if (!pool) {
-    console.error('Database not configured. Set POSTGRES_URL environment variable.')
-    process.exit(1)
-  }
-
-  try {
-    // Create migrations tracking table if not exists
-    await pool.query(`
+  await transaction(async client => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('eidola.migrations'))")
+    await client.query('CREATE SCHEMA IF NOT EXISTS eidola')
+    await client.query(`
       CREATE TABLE IF NOT EXISTS eidola.migrations (
         id SERIAL PRIMARY KEY,
         filename VARCHAR(255) UNIQUE NOT NULL,
@@ -25,37 +17,24 @@ async function migrate() {
       )
     `)
 
-    // Get list of migration files
-    const migrationsDir = join(__dirname, '../migrations')
-    const files = readdirSync(migrationsDir)
-      .filter(f => f.endsWith('.sql'))
-      .sort()
-
-    // Get already applied migrations
-    const applied = await pool.query('SELECT filename FROM eidola.migrations')
-    const appliedSet = new Set(applied.rows.map(r => r.filename))
-
-    // Run pending migrations
+    const applied = await client.query('SELECT filename FROM eidola.migrations')
+    const appliedSet = new Set(applied.rows.map(row => row.filename))
+    const files = readdirSync(migrationsDir).filter(file => file.endsWith('.sql')).sort()
     for (const file of files) {
-      if (appliedSet.has(file)) {
-        console.log(`Skipping ${file} (already applied)`)
-        continue
-      }
-
+      if (appliedSet.has(file)) continue
       console.log(`Applying ${file}...`)
-      const sql = readFileSync(join(migrationsDir, file), 'utf-8')
-      await pool.query(sql)
-      await pool.query('INSERT INTO eidola.migrations (filename) VALUES ($1)', [file])
-      console.log(`Applied ${file}`)
+      await client.query(readFileSync(join(migrationsDir, file), 'utf8'))
+      await client.query('INSERT INTO eidola.migrations (filename) VALUES ($1)', [file])
     }
-
-    console.log('Migration completed successfully!')
-  } catch (error) {
-    console.error('Migration failed:', error)
-    process.exit(1)
-  } finally {
-    await pool.end()
-  }
+  })
 }
 
-migrate()
+try {
+  await migrate()
+  console.log('Migration completed successfully')
+} catch (error) {
+  console.error('Migration failed:', error)
+  process.exitCode = 1
+} finally {
+  await pool?.end()
+}

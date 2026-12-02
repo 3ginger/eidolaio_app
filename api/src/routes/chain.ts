@@ -105,7 +105,7 @@ router.post('/:postId/join', requireAuth, async (req: Request, res: Response) =>
     }
 
     // Verify user is within range (100m) if location is available
-    if (post.location && userLat && userLng) {
+    if (post.location && userLat != null && userLng != null) {
       const distance = await getOne<{ distance: number }>(
         `SELECT ST_Distance(
           ST_MakePoint($1, $2)::geography,

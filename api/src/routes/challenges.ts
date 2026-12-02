@@ -208,7 +208,7 @@ router.post('/:id/submit', requireAuth, async (req: Request, res: Response) => {
       await client.query(
         `INSERT INTO eidola.challenge_submissions (challenge_id, user_id, drawing_data, text_guess, similarity_score)
          VALUES ($1, $2, $3, $4, $5)`,
-        [challengeId, req.userId, JSON.stringify(drawingData), textGuess, similarityScore]
+        [challengeId, req.userId, JSON.stringify(drawingData ?? null), textGuess, similarityScore]
       )
 
       // Update submission count

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { Request, Response, NextFunction } from 'express'
 import { clerkClient, getAuth } from '@clerk/express'
 import { getOne, query } from '../services/db.js'
@@ -43,10 +44,11 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
     if (!user) {
       // Create user with default username
-      const username = `user_${Date.now()}`
+      const username = `user_${randomUUID()}`
       const result = await query<DbUser>(
         `INSERT INTO eidola.users (clerk_user_id, username)
          VALUES ($1, $2)
+         ON CONFLICT (clerk_user_id) DO UPDATE SET clerk_user_id = EXCLUDED.clerk_user_id
          RETURNING id, clerk_user_id, username`,
         [auth.userId, username]
       )

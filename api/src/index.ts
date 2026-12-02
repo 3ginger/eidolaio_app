@@ -39,7 +39,7 @@ app.use(express.json({ limit: '10mb' }))
 
 // Clerk auth middleware (optional - works without config for development)
 if (process.env.CLERK_SECRET_KEY) {
-  app.use(clerkMiddleware())
+  app.use(clerkMiddleware({ jwtKey: process.env.CLERK_JWT_KEY }))
 }
 
 // Health check
@@ -65,7 +65,7 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 })
 
 // Only listen when running directly (not in Vercel serverless)
-if (process.env.NODE_ENV !== 'production') {
+if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') {
   app.listen(PORT, () => {
     console.log(`API server running on http://localhost:${PORT}`)
   })

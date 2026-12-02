@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
+import { once } from 'node:events'
+import { test } from 'node:test'
+
+// Run against a migrated, disposable PostGIS database with npm run test:integration.
+test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', async t => {
+  const db = new URL(process.env.POSTGRES_URL)
+  assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(db.hostname))
+  assert.equal(db.pathname, '/eidola_integration')
+  process.env.NODE_ENV = 'test'
+  process.env.ADMIN_EMAILS = ''
+  const issuer = 'https://clerk.eidola.invalid'
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  process.env.CLERK_JWT_KEY = publicKey.export({ type: 'spki', format: 'pem' })
+  process.env.CLERK_PUBLISHABLE_KEY = 'pk_test_' + Buffer.from('clerk.eidola.invalid$').toString('base64')
+  process.env.CLERK_SECRET_KEY = 'sk_test_local_fixture'
+  function token(user) {
+    const now = Math.floor(Date.now() / 1000)
+    const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+    const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'fixture' })
+    const claims = encode({ sub: user, sid: 'sess_' + user, iss: issuer, iat: now, nbf: now, exp: now + 120 })
+    const payload = header + '.' + claims
+    return payload + '.' + sign('RSA-SHA256', Buffer.from(payload), privateKey).toString('base64url')
+  }
+
+  const { default: app } = await import('../dist/index.js')
+  const { default: pool } = await import('../dist/services/db.js')
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const users = ['author', 'visitor'].map(role => 'user_' + role + randomUUID())
+  const [author, visitor] = users.map(token)
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve))
+    try {
+      await pool.query('DELETE FROM eidola.posts WHERE user_id IN (SELECT id FROM eidola.users WHERE clerk_user_id = ANY($1))', [users])
+      await pool.query('DELETE FROM eidola.users WHERE clerk_user_id = ANY($1)', [users])
+    } finally {
+      await pool.end()
+    }
+  })
+
+  async function request(path, actor, { method = 'GET', body, status = 200 } = {}) {
+    const headers = {}
+    if (actor) headers.Authorization = 'Bearer ' + actor
+    if (body) headers['Content-Type'] = 'application/json'
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, {
+      method, headers, body: body && JSON.stringify(body)
+    })
+    const result = await response.json()
+    assert.equal(response.status, status, method + ' ' + path + ' ' + JSON.stringify(result))
+    return result
+  }
+  const post = (path, actor, body, status = 200) => request(path, actor, { method: 'POST', body, status })
+
+  await request('user/me', null, { status: 401 })
+  const profiles = await Promise.all(Array.from({ length: 4 }, () => request('user/me', author)))
+  assert.ok(profiles.every(profile => profile.id === profiles[0].id))
+  const name = profiles[0].username
+  await request('user/me', visitor)
+  await post('user/' + name + '/follow', visitor)
+  const imageUrl = 'https://images.eidola.invalid/photo.jpg'
+  const location = { lat: 0, lng: 25 }
+  const { id } = await post('posts', author, { type: 'persistent', imageUrl, location, tags: ['faces'] }, 201)
+  const path = 'posts/' + id
+  assert.deepEqual((await request(path, visitor)).location, location)
+  assert.deepEqual((await request('posts', visitor)).posts.find(p => p.id === id).location, location)
+  assert.ok((await request('feed', visitor)).posts.some(p => p.id === id))
+  assert.ok((await request('feed/map?lat=0&lng=25', visitor)).some(p => p.id === id))
+  await post(path + '/like', visitor)
+  const comment = await post(path + '/comments', visitor, { content: 'I see a face' }, 201)
+  await post(path + '/comments/' + comment.id + '/like', author)
+  assert.equal((await request(path + '/comments', visitor))[0].likesCount, 1)
+  assert.equal((await request(path, visitor)).likesCount, 1)
+  await post('chain/' + id + '/join', visitor, { photoUrl: imageUrl, userLat: 0, userLng: 26 }, 400)
+  await post('chain/' + id + '/join', visitor, { photoUrl: imageUrl, userLat: 0, userLng: 25 }, 201)
+  assert.equal((await request('chain/' + id, author)).totalEntries, 1)
+
+  for (const type of ['text', 'draw']) {
+    const drawing = { paths: [] }
+    const challenge = await post('posts', author, {
+      type: 'challenge', imageUrl, isChallenge: true, challengeType: type,
+      challengeDifficulty: 'easy', userCaption: 'face', userDrawing: drawing
+    }, 201)
+    const base = 'challenges/' + challenge.id
+    const answer = type === 'text' ? { textGuess: 'face' } : { drawingData: drawing }
+    const submission = await post(base + '/submit', visitor, answer, 201)
+    assert.equal(submission.rank, 1)
+    const saved = await request(base + '/my-submission', visitor)
+    assert.deepEqual(saved.drawingData, answer.drawingData ?? null)
+    assert.equal(saved.textGuess, answer.textGuess ?? null)
+    assert.equal((await request(base + '/leaderboard', visitor)).totalSubmissions, 1)
+    await post(base + '/submit', visitor, answer, 400)
+  }
+
+  assert.ok((await request('notifications', author)).unreadCount > 0)
+  await post('notifications/read-all', author)
+  assert.equal((await request('notifications/count', author)).count, 0)
+  await post(path + '/report', visitor, { reason: 'other' })
+  await request('admin/reports', visitor, { status: 403 })
+  await pool.query('UPDATE eidola.users SET is_admin = true WHERE clerk_user_id = $1', [users[0]])
+  const reports = await request('admin/reports', author)
+  assert.ok(reports.reports.some(report => report.postId === id))
+})
