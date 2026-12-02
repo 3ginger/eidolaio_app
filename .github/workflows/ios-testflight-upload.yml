@@ -1,0 +1,79 @@
+name: iOS TestFlight upload
+on:
+  workflow_dispatch:
+    inputs:
+      archive_run_id:
+        description: Successful Eidola archive run ID
+        required: true
+        type: string
+      build_number:
+        description: Build number printed in that archive's summary
+        required: true
+        type: string
+      submit:
+        description: Submit to TestFlight after Apple validation
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: eidola-testflight
+  cancel-in-progress: false
+  queue: max
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    environment: testflight
+    runs-on: [self-hosted, macOS, ARM64, eidola-build]
+    timeout-minutes: 150
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+    steps:
+      - name: Verify shared build storage
+        run: python3 "$HOME/.local/share/mac-mini-runner/hooks/external-storage.py"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: iphone
+      - name: Verify the selected archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_RUN_ID: ${{ inputs.archive_run_id }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          [[ "$ARCHIVE_RUN_ID" =~ ^[1-9][0-9]*$ && "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,3}$ ]]
+          attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARCHIVE_RUN_ID" --jq 'select(.event=="workflow_dispatch" and .head_branch=="main" and .head_repository.full_name=="3ginger/eidolaio_app" and .path==".github/workflows/ios-testflight-build.yml" and .conclusion=="success" and .status=="completed") | .run_attempt')
+          [[ "$attempt" =~ ^[1-9][0-9]*$ ]]
+          out=$(mktemp -d "$RUNNER_TEMP/eidola-upload.XXXXXXXX")
+          echo "RELEASE_DIR=$out" >> "$GITHUB_ENV"
+          gh run download "$ARCHIVE_RUN_ID" -R "$GITHUB_REPOSITORY" -n "eidola-testflight-$ARCHIVE_RUN_ID-$attempt" -D "$out"
+          (cd "$out" && shasum -a 256 -c SHA256.txt)
+          python3 iphone/ci/signing.py verify "$out/Eidola.ipa" "$BUILD_NUMBER" "$out/check"
+      - name: Validate with Apple and optionally upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_P8: ${{ secrets.ASC_PRIVATE_KEY_P8 }}
+          SUBMIT: ${{ inputs.submit }}
+        run: |
+          set -euo pipefail
+          : "${ASC_KEY_ID:?Missing ASC_KEY_ID}" "${ASC_ISSUER_ID:?Missing ASC_ISSUER_ID}" "${ASC_PRIVATE_KEY_P8:?Missing ASC_PRIVATE_KEY_P8}"
+          [[ "$ASC_KEY_ID" =~ ^[A-Za-z0-9]+$ ]]
+          umask 077
+          export API_PRIVATE_KEYS_DIR="$RELEASE_DIR/keys"
+          mkdir "$API_PRIVATE_KEYS_DIR"
+          trap 'rm -rf "$API_PRIVATE_KEYS_DIR"' EXIT
+          printf '%s\n' "$ASC_PRIVATE_KEY_P8" > "$API_PRIVATE_KEYS_DIR/AuthKey_$ASC_KEY_ID.p8"
+          unset ASC_PRIVATE_KEY_P8
+          args=(--type ios -f "$RELEASE_DIR/Eidola.ipa" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
+          xcrun altool --validate-app "${args[@]}"
+          if [[ "$SUBMIT" == true ]]; then
+            xcrun altool --upload-app "${args[@]}"
+            echo 'Apple accepted the upload for processing.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Clean up download and temporary credentials
+        if: always()
+        run: |
+          if [[ -n "${RELEASE_DIR:-}" && "$RELEASE_DIR" == "$RUNNER_TEMP"/eidola-upload.* ]]; then rm -rf "$RELEASE_DIR"; fi

@@ -233,7 +233,11 @@
 				CLERK_PUBLISHABLE_KEY = pk_live_Y2xlcmsuZWlkb2xhLmlvJA;
 				INFOPLIST_FILE = "Config/Info.plist";
 				CODE_SIGN_ENTITLEMENTS = "Config/Eidola.entitlements";
-				CODE_SIGN_STYLE = Automatic;
+				EIDOLA_SIGN_STYLE = Automatic;
+				EIDOLA_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = "$(EIDOLA_SIGN_STYLE)";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "$(EIDOLA_IDENTITY)";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(EIDOLA_PROFILE)";
 				DEVELOPMENT_TEAM = CB6V77L93X;
 				MARKETING_VERSION = 1.0;
 				CURRENT_PROJECT_VERSION = 61;

@@ -37,3 +37,9 @@ The manual **iOS simulator** workflow builds Release for the ARM64 iPhone simula
 gh workflow run ios-simulator.yml -R 3ginger/eidolaio_app --ref main
 gh run list -R 3ginger/eidolaio_app --workflow ios-simulator.yml --limit 1
 ```
+
+## TestFlight
+
+Run **iOS TestFlight archive** from main to build a device IPA on the Mac mini. The runner user must have access to an unlocked Apple Distribution identity and an installed App Store Connect profile for `io.eidola.app` (team `CB6V77L93X`) supporting Sign in with Apple and Associated Domains. The job selects a matching profile and uses the existing keychain. Choose a fresh build number above the one in App Store Connect if other workflows also upload Eidola.
+
+Run **iOS TestFlight upload** with the successful archive run ID and the build number in its summary. Configure `ASC_KEY_ID`, `ASC_ISSUER_ID` and the multiline `ASC_PRIVATE_KEY_P8` in the GitHub `testflight` environment using an active team API key authorized for Eidola. The upload workflow verifies the selected IPA and validates it with Apple. Check **Submit to TestFlight** to send that IPA for processing. Once processing completes, assign the build to your internal testing group if automatic distribution is off.
