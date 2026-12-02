@@ -69,25 +69,32 @@ export async function receivePhoto(input: Buffer, owner: number) {
   return { url: mediaBase + key, key, size: jpeg.length }
 }
 
-async function finishReview(key:string, jpeg:Buffer) {
+async function finishReview(key:string, jpeg:Buffer, initialStatus: 'approved' | 'pending' = 'pending') {
   let review
   try { review = await inspectPhoto(jpeg) } catch {
     throw new MediaError(503, 'Your photo is private. The content check could not finish. Please retry.')
   }
   const rejected = review.categories.length > 0
-  await query("UPDATE eidola.media_assets SET status=$2,categories=$3 WHERE key=$1 AND status='pending'",
-    [key, rejected ? 'rejected' : 'approved', review.categories])
+  await query('UPDATE eidola.media_assets SET status=$2,categories=$3,reviewed_at=now() WHERE key=$1 AND status=$4',
+    [key, rejected ? 'rejected' : 'approved', review.categories, initialStatus])
   if (rejected) throw new MediaError(422, 'Your photo was rejected by the content check.')
 }
 
 export async function retryOne(key?: string, owner?: number) {
-  const pending = await getOne<{key:string}>(`UPDATE eidola.media_assets SET retry_at=now()+interval '5 minutes',attempts=attempts+1
-    WHERE key=(SELECT key FROM eidola.media_assets WHERE status='pending' AND object_path LIKE 'uploads/%'
+  const pending = await getOne<{key:string;status:'pending'|'approved'}>(`
+    UPDATE eidola.media_assets SET retry_at=now()+interval '5 minutes', attempts=attempts+1
+    WHERE key=(SELECT key FROM eidola.media_assets WHERE retry_at <= now()
+      AND ((status='pending' AND object_path LIKE 'uploads/%')
+        OR ($1::text IS NULL AND status='approved' AND object_path LIKE 'legacy/%'
+          AND owner_id IS NOT NULL AND reviewed_at IS NULL))
       AND ($1::text IS NULL OR key=$1 AND owner_id=$2)
-      AND retry_at <= now() ORDER BY retry_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING key`,[key ?? null,owner ?? null])
+      ORDER BY (status='pending') DESC, retry_at FOR UPDATE SKIP LOCKED LIMIT 1)
+    RETURNING key,status`,[key ?? null,owner ?? null])
   if (!pending) return false
-  const bytes = await storage(pending.key,'GET',undefined,true)
-  if(bytes.status === 404) {
+  const bytes = pending.status === 'approved'
+    ? await fetch(await delivery(pending.key), {signal:AbortSignal.timeout(25000)})
+    : await storage(pending.key,'GET',undefined,true)
+  if(bytes.status === 404 && pending.status === 'pending') {
     await query("DELETE FROM eidola.media_assets WHERE key=$1 AND status='pending'",[pending.key])
     return true
   }
@@ -96,7 +103,7 @@ export async function retryOne(key?: string, owner?: number) {
   const jpeg = bytes.headers.get('content-type')?.split(';')[0] === 'image/jpeg'
     ? image
     : await sharp(image, {limitInputPixels:48000000}).rotate().flatten({background:'#fff'}).jpeg({quality:90}).toBuffer()
-  try { await finishReview(pending.key,jpeg) }
+  try { await finishReview(pending.key,jpeg,pending.status) }
   catch(e) { if (!(e instanceof MediaError && e.status===422)) throw e }
   return true
 }

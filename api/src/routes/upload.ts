@@ -27,7 +27,7 @@ router.delete('/:key', requireAuth, async (req,res,next) => {
 })
 router.get('/status', requireAuth, async (req,res,next) => {
   res.set('Cache-Control','private, no-store')
-  try { res.json(await getMany("SELECT key,status,created_at AS \"createdAt\" FROM eidola.media_assets WHERE owner_id=$1 AND object_path LIKE 'uploads/%' AND status IN ('pending','rejected') ORDER BY created_at DESC LIMIT 50",[req.userId])) }
+  try { res.json(await getMany("SELECT key,status,created_at AS \"createdAt\" FROM eidola.media_assets WHERE owner_id=$1 AND (object_path LIKE 'uploads/%' OR reviewed_at IS NOT NULL) AND status IN ('pending','rejected') ORDER BY created_at DESC LIMIT 50",[req.userId])) }
   catch(error) { next(error) }
 })
 router.post('/:key/retry', requireAuth, async (req,res,next) => {
