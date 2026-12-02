@@ -65,9 +65,11 @@ final class WelcomeTests: XCTestCase {
       dx: marker.frame.midX / app.frame.width, dy: marker.frame.midY / app.frame.height)
     app.coordinate(withNormalizedOffset: center).tap()
     XCTAssertTrue(app.buttons["Close preview"].waitForExistence(timeout: 10), app.debugDescription)
-    capture("Explore - discovery preview")
     let discovery = app.buttons["eidola.openDiscovery"]
-    XCTAssertTrue(discovery.waitForExistence(timeout: 5))
+    let photoReady = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@", "Photo loaded"), object: discovery)
+    XCTAssertEqual(XCTWaiter.wait(for: [photoReady], timeout: 30), .completed)
+    capture("Explore - discovery preview")
     discovery.tap()
     let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Comments ("))
       .firstMatch
@@ -82,6 +84,15 @@ final class WelcomeTests: XCTestCase {
     if app.buttons["Close preview"].exists { app.buttons["Close preview"].tap() }
     app.segmentedControls.buttons.element(boundBy: 1).tap()
     XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 8))
+    let tiles = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "eidola.grid."))
+    XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 10))
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in
+        let visible = tiles.allElementsBoundByIndex.filter { $0.isHittable }
+        return !visible.isEmpty && visible.allSatisfy { $0.value as? String == "Photo loaded" }
+      }, object: app)
+    XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 40), .completed)
     capture("Explore - photo grid")
   }
 

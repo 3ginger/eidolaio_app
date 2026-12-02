@@ -160,6 +160,8 @@ struct LocationPicker: View {
 struct ExploreScreen: View {
   @StateObject private var locator = Locator()
   @State private var list = false
+  @State private var loadedGrid = Set<Int>()
+  @State private var loadedPreview: Int?
   @State private var chosen: Int?
   @State private var visibleRegion: MKCoordinateRegion?
   @State private var position: MapCameraPosition = .region(
@@ -183,7 +185,7 @@ struct ExploreScreen: View {
                 PostScreen(id: post.id)
               } label: {
                 Color.clear.aspectRatio(1, contentMode: .fit).overlay {
-                  thumbnail(post)
+                  thumbnail(post) { loadedGrid.insert(post.id) }
                 }.overlay(alignment: .bottomLeading) {
                   VStack(alignment: .leading) {
                     Text("@" + (post.author ?? ""))
@@ -196,6 +198,8 @@ struct ExploreScreen: View {
                 }.overlay(alignment: .topTrailing) { count(post) }.clipShape(
                   RoundedRectangle(cornerRadius: 12))
               }.buttonStyle(.plain)
+                .accessibilityIdentifier("eidola.grid.\(post.id)")
+                .accessibilityValue(loadedGrid.contains(post.id) ? "Photo loaded" : "Photo loading")
             }
           }.padding(8)
         }
@@ -237,7 +241,8 @@ struct ExploreScreen: View {
                 PostScreen(id: post.id)
               } label: {
                 HStack {
-                  thumbnail(post).frame(width: 96, height: 84).clipped().cornerRadius(8)
+                  thumbnail(post) { loadedPreview = post.id }.frame(width: 96, height: 84).clipped()
+                    .cornerRadius(8)
                   VStack(alignment: .leading, spacing: 4) {
                     Text(post.title ?? "What do you see?").font(.headline)
                     Text("by @" + (post.author ?? "")).font(.subheadline)
@@ -246,6 +251,7 @@ struct ExploreScreen: View {
                   Spacer()
                 }
               }.buttonStyle(.plain).accessibilityIdentifier("eidola.openDiscovery")
+                .accessibilityValue(loadedPreview == post.id ? "Photo loaded" : "Photo loading")
               Button {
                 chosen = nil
               } label: {
@@ -274,12 +280,15 @@ struct ExploreScreen: View {
       }
   }
 
-  private func thumbnail(_ post: Post) -> some View {
+  private func thumbnail(_ post: Post, loaded: @escaping () -> Void = {}) -> some View {
     GeometryReader { size in
-      AsyncImage(url: post.thumbnailUrl ?? post.imageUrl) { image in
-        image.resizable().scaledToFill()
-      } placeholder: {
-        Color(.secondarySystemBackground)
+      AsyncImage(url: post.thumbnailUrl ?? post.imageUrl) { phase in
+        switch phase {
+        case .success(let image): image.resizable().scaledToFill().onAppear(perform: loaded)
+        case .failure:
+          Image(systemName: "photo.badge.exclamationmark").accessibilityLabel("Photo unavailable")
+        default: Color(.secondarySystemBackground).overlay { ProgressView().controlSize(.small) }
+        }
       }
       .frame(width: size.size.width, height: size.size.height)
       .blur(radius: post.isNsfw == true ? 12 : 0).clipped()
