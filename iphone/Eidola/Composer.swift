@@ -178,19 +178,20 @@ struct Composer: View {
       case .draw:
         if let photo {
           InkStudio(photo: photo, drawing: $drawing)
-            .padding(.horizontal).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       case .details:
         ScrollView {
           VStack(alignment: .leading, spacing: 18) {
             if let chainID { chainContext(chainID) }
             if let photo {
-              PhotoPreview(photo: photo, drawing: drawing).frame(
-                maxWidth: .infinity, maxHeight: 220)
+              PhotoPreview(photo: photo, drawing: drawing).aspectRatio(1, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             Text("What do you see?").font(.headline)
             TextField("I see a face in this cloud…", text: $draft.caption, axis: .vertical)
-              .textFieldStyle(.roundedBorder)
+              .lineLimit(3...5).padding(10).background(
+                Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
             if chainID == nil { details }
           }.padding()
         }
@@ -223,7 +224,7 @@ struct Composer: View {
       ToolbarItem(placement: .topBarTrailing) {
         if step == .draw { Button("Next") { step = .details } }
         if step == .details {
-          TaskButton(title: chainID == nil ? "Post" : "Join") { try await publish() }
+          TaskButton(title: chainID == nil ? "Share" : "Join") { try await publish() }
             .disabled(
               isChallenge
                 && (draft.challenge == "draw"
@@ -291,10 +292,24 @@ struct Composer: View {
     Text("Title").font(.headline)
     TextField("Give your discovery a name", text: $draft.title).textFieldStyle(.roundedBorder)
     Text("Post Type").font(.headline)
-    Picker("Post type", selection: $draft.type) {
-      ForEach(["persistent", "temporary", "challenge"], id: \.self) { Text($0.capitalized).tag($0) }
+    HStack(spacing: 8) {
+      ForEach(["persistent", "temporary", "challenge"], id: \.self) { type in
+        Button {
+          draft.type = type
+        } label: {
+          VStack(spacing: 6) {
+            Image(
+              systemName: type == "persistent" ? "mappin" : type == "temporary" ? "clock" : "trophy"
+            )
+            Text(type.capitalized).font(.caption)
+          }.frame(maxWidth: .infinity).padding(.vertical, 12)
+            .foregroundStyle(draft.type == type ? Color.white : .primary)
+            .background(
+              draft.type == type ? Color.teal : Color(.secondarySystemBackground),
+              in: RoundedRectangle(cornerRadius: 10))
+        }.buttonStyle(.plain)
+      }
     }
-    .pickerStyle(.segmented)
     .onChange(of: draft.type) { _, _ in draft.challengeEnabled = false }
     switch draft.type {
     case "persistent":

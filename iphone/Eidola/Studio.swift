@@ -53,7 +53,8 @@ struct CropStudio: View {
           Label("Drag", systemImage: "move.3d")
           Label("Pinch", systemImage: "plus.magnifyingglass")
           Label("Rotate", systemImage: "rotate.right")
-        }.font(.caption).padding(12)
+        }.font(.caption).padding(12).frame(maxWidth: .infinity).foregroundStyle(.white).background(
+          Color(white: 0.14))
         Spacer()
         ZStack {
           Color.black
@@ -80,16 +81,21 @@ struct CropStudio: View {
           )
           .onTapGesture(count: 2) { reset() }
         Spacer()
-        Button {
-          reset()
-        } label: {
-          Label("Reset", systemImage: "arrow.counterclockwise")
-        }.padding()
+        HStack(spacing: 16) {
+          Button {
+            reset()
+          } label: {
+            Label("Reset", systemImage: "arrow.counterclockwise")
+          }
+          Text("\(Int(zoom * 100))%")
+          Text("\(Int(angle))°")
+        }.font(.subheadline).padding(12).frame(maxWidth: .infinity).background(
+          Color(.systemBackground))
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
-          ToolbarItem(placement: .topBarTrailing) { Button("Done") { finish(edge: edge) } }
+          ToolbarItem(placement: .topBarTrailing) { Button("Next") { finish(edge: edge) } }
         }
-    }.background(Color(.secondarySystemBackground))
+    }.background(Color(red: 0.035, green: 0.046, blue: 0.065))
   }
   private func reset() {
     zoom = 1
@@ -121,7 +127,7 @@ struct InkStudio: View {
   @Binding var drawing: PKDrawing
   @State private var erasing = false
   @State private var color = Color.red
-  @State private var width = 4.0
+  @State private var width = 8.0
   @State private var canvas = PKCanvasView()
   private var size: CGSize { Self.size(for: photo) }
 
@@ -156,15 +162,35 @@ struct InkStudio: View {
           )
         }.frame(width: size.width, height: size.height).scaleEffect(scale)
           .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
-      }.aspectRatio(size, contentMode: .fit)
+      }.frame(maxWidth: .infinity, maxHeight: .infinity).background(
+        Color(red: 0.067, green: 0.094, blue: 0.153))
       HStack {
-        ColorPicker("Ink", selection: $color, supportsOpacity: false).labelsHidden()
-        Slider(value: $width, in: 1...30).accessibilityLabel("Brush width")
         Button {
-          erasing.toggle()
+          erasing = false
         } label: {
-          Image(systemName: erasing ? "eraser.fill" : "pencil.tip")
-        }.accessibilityLabel("Toggle eraser")
+          Image(systemName: "pencil.tip")
+        }.accessibilityLabel("Pen")
+          .foregroundStyle(erasing ? Color.secondary : .orange)
+        Button {
+          erasing = true
+        } label: {
+          Image(systemName: "eraser")
+        }.accessibilityLabel("Eraser")
+          .foregroundStyle(erasing ? Color.orange : .secondary)
+        Spacer()
+        Button {
+          width = max(1, width - 4)
+        } label: {
+          Image(systemName: "minus")
+        }.accessibilityLabel("Thinner brush")
+        Text("\(Int(width))px").monospacedDigit().font(.caption)
+        Button {
+          width = min(50, width + 4)
+        } label: {
+          Image(systemName: "plus")
+        }.accessibilityLabel("Thicker brush")
+        Spacer()
+        ColorPicker("Ink", selection: $color, supportsOpacity: false).labelsHidden()
         Button {
           canvas.undoManager?.undo()
         } label: {
@@ -175,7 +201,7 @@ struct InkStudio: View {
         } label: {
           Image(systemName: "arrow.uturn.forward")
         }.accessibilityLabel("Redo")
-      }
+      }.padding(.horizontal, 12).padding(.vertical, 8).background(Color(.systemBackground))
     }
   }
 }

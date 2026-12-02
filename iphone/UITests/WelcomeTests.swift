@@ -40,7 +40,9 @@ final class WelcomeTests: XCTestCase {
     ).firstMatch
     let cell = app.collectionViews.cells.firstMatch
     if photo.waitForExistence(timeout: 4) {
-      photo.tap()
+      let center = CGVector(
+        dx: photo.frame.midX / app.frame.width, dy: photo.frame.midY / app.frame.height)
+      app.coordinate(withNormalizedOffset: center).tap()
     } else if cell.waitForExistence(timeout: 8) {
       cell.tap()
     } else {
@@ -52,7 +54,7 @@ final class WelcomeTests: XCTestCase {
     XCTAssertTrue(
       app.navigationBars["Position your image"].waitForExistence(timeout: 20), app.debugDescription)
     capture("Create - position")
-    app.buttons["Done"].tap()
+    app.buttons["Next"].tap()
     XCTAssertTrue(app.navigationBars["Draw what you see"].exists)
     capture("Create - drawing")
     app.buttons["Next"].tap()
@@ -67,7 +69,20 @@ final class WelcomeTests: XCTestCase {
     app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "explore"
     app.launch()
     XCTAssertTrue(app.maps.firstMatch.waitForExistence(timeout: 45), app.debugDescription)
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let allow = springboard.buttons["Allow While Using App"]
+    if allow.waitForExistence(timeout: 5) { allow.tap() }
+    let marker = app.maps.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "eidola.marker.")
+    ).firstMatch
+    XCTAssertTrue(marker.waitForExistence(timeout: 30), app.debugDescription)
     capture("Explore - photo map")
+    let center = CGVector(
+      dx: marker.frame.midX / app.frame.width, dy: marker.frame.midY / app.frame.height)
+    app.coordinate(withNormalizedOffset: center).tap()
+    XCTAssertTrue(app.buttons["Close preview"].waitForExistence(timeout: 10), app.debugDescription)
+    capture("Explore - discovery preview")
+    app.buttons["Close preview"].tap()
     app.segmentedControls.buttons.element(boundBy: 1).tap()
     XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 8))
     capture("Explore - photo grid")

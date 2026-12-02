@@ -137,7 +137,8 @@ struct ExploreScreen: View {
                   thumbnail(post).frame(width: 48, height: 48).clipShape(Circle())
                     .overlay(Circle().strokeBorder(.white, lineWidth: 4))
                     .shadow(radius: 3).overlay(alignment: .topTrailing) { count(post) }
-                }.buttonStyle(.plain).accessibilityLabel(post.name)
+                }.buttonStyle(.plain).accessibilityLabel(post.name).accessibilityIdentifier(
+                  "eidola.marker.\(post.id)")
               }.annotationTitles(.hidden)
             }
           }
