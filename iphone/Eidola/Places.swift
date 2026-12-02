@@ -130,7 +130,7 @@ struct ExploreScreen: View {
           UserAnnotation()
           ForEach(posts) { post in
             if let place = post.location {
-              Annotation(post.title ?? "Discovery", coordinate: place.coordinate) {
+              Annotation("Discovery by @\(post.author ?? "unknown"): \(post.name)", coordinate: place.coordinate) {
                 Button {
                   chosen = chosen == post.id ? nil : post.id
                 } label: {

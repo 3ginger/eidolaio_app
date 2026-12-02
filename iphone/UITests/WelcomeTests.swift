@@ -65,6 +65,7 @@ final class WelcomeTests: XCTestCase {
   }
 
   func testExploreMapAndPhotoGrid() {
+    continueAfterFailure = false
     let app = XCUIApplication()
     app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "explore"
     app.launch()
@@ -72,8 +73,8 @@ final class WelcomeTests: XCTestCase {
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     let allow = springboard.buttons["Allow While Using App"]
     if allow.waitForExistence(timeout: 5) { allow.tap() }
-    let marker = app.maps.buttons.matching(
-      NSPredicate(format: "identifier BEGINSWITH %@", "eidola.marker.")
+    let marker = app.maps.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH %@ OR identifier BEGINSWITH %@", "Discovery by @", "eidola.marker.")
     ).firstMatch
     XCTAssertTrue(marker.waitForExistence(timeout: 30), app.debugDescription)
     capture("Explore - photo map")
