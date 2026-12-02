@@ -1,0 +1,42 @@
+name: iOS TestFlight archive
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Unused App Store build number (leave blank for 61 + workflow run number)
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: eidola-testflight
+  cancel-in-progress: false
+  queue: max
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS, ARM64, eidola-build]
+    timeout-minutes: 150
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+    steps:
+      - name: Verify shared build storage
+        run: python3 "$HOME/.local/share/mac-mini-runner/hooks/external-storage.py"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: iphone
+      - name: Archive and verify Eidola for iPhone
+        env:
+          REQUESTED_BUILD: ${{ inputs.build_number }}
+        run: BUILD_NUMBER="${REQUESTED_BUILD:-$((61 + GITHUB_RUN_NUMBER))}" bash iphone/ci/archive.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: eidola-testflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eidola-release-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Clean up exported artifacts
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/eidola-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
