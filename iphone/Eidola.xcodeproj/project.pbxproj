@@ -5,6 +5,17 @@
 	};
 	objectVersion = 56;
 	objects = {
+		94D3E28BFF0BE447EC36F71C = { isa = PBXFileReference; path = UITests/WelcomeTests.swift; sourceTree = "<group>"; lastKnownFileType = sourcecode.swift; };
+		6DABE970EA2DDE93BF819A79 = { isa = PBXFileReference; path = EidolaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; explicitFileType = wrapper.cfbundle; };
+		7DAE6D6FCFF28E6439ABEE6F = { isa = PBXBuildFile; fileRef = 94D3E28BFF0BE447EC36F71C; };
+		EFEDEC254BF26D8890E11C6E = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (7DAE6D6FCFF28E6439ABEE6F,); runOnlyForDeploymentPostprocessing = 0; };
+		5FF8F1418C2EF8E9D6111B07 = { isa = PBXContainerItemProxy; containerPortal = 98F54143AB4E86B28C3AFEE0; proxyType = 1; remoteGlobalIDString = 0E8A3AD980EC179856012B7E; remoteInfo = Eidola; };
+		DB710E08CB3CF910361DE281 = { isa = PBXTargetDependency; target = 0E8A3AD980EC179856012B7E; targetProxy = 5FF8F1418C2EF8E9D6111B07; };
+		82DAC19CD3097E2B15003058 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = io.eidola.app.uitests; PRODUCT_NAME = EidolaUITests; TEST_TARGET_NAME = Eidola; TARGETED_DEVICE_FAMILY = 1; }; };
+		F88A40F2CE65C9FA2DEB84E3 = { isa = XCBuildConfiguration; name = Release; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = io.eidola.app.uitests; PRODUCT_NAME = EidolaUITests; TEST_TARGET_NAME = Eidola; TARGETED_DEVICE_FAMILY = 1; }; };
+		D19091B61E465A71EDD8F556 = { isa = XCConfigurationList; buildConfigurations = (82DAC19CD3097E2B15003058, F88A40F2CE65C9FA2DEB84E3); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		C3167803CAF7D37013DA2740 = { isa = PBXNativeTarget; name = EidolaUITests; productName = EidolaUITests; productType = "com.apple.product-type.bundle.ui-testing"; buildConfigurationList = D19091B61E465A71EDD8F556; buildPhases = (EFEDEC254BF26D8890E11C6E,); buildRules = (); dependencies = (DB710E08CB3CF910361DE281,); productReference = 6DABE970EA2DDE93BF819A79; };
+
 		F97F0A2C270C2C6857ED8C8A = {
 			isa = PBXFileReference;
 			path = API.swift;
@@ -105,12 +116,12 @@
 		FBDC4F23F93125BBEEAE800C = {
 			isa = PBXGroup;
 			name = Products;
-			children = (7D1043473D55BFA90E8530D3);
+			children = (7D1043473D55BFA90E8530D3, 6DABE970EA2DDE93BF819A79);
 			sourceTree = "<group>";
 		};
 		DC76E9F0C0006E8F919E0C51 = {
 			isa = PBXGroup;
-			children = (F27FEDE2220BCD326AEE3E86, 6ED7EFE0FFDEE78D655E5AD6, FBDC4F23F93125BBEEAE800C);
+			children = (94D3E28BFF0BE447EC36F71C, F27FEDE2220BCD326AEE3E86, 6ED7EFE0FFDEE78D655E5AD6, FBDC4F23F93125BBEEAE800C);
 			sourceTree = "<group>";
 		};
 		F38DE2358E07B0C3D99164B3 = {
@@ -310,7 +321,7 @@
 			productRefGroup = FBDC4F23F93125BBEEAE800C;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (0E8A3AD980EC179856012B7E);
+			targets = (0E8A3AD980EC179856012B7E, C3167803CAF7D37013DA2740);
 		};
 	};
 	rootObject = 98F54143AB4E86B28C3AFEE0;
