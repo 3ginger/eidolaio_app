@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import sharp from 'sharp'
-import { getOne, query } from './db.js'
+import { getOne, query, transaction } from './db.js'
+import { MediaLimitError, reserveMedia, runReservedMedia } from './mediaLimits.js'
 import { inspectPhoto } from './moderation.js'
 import type { Response } from 'express'
 
@@ -10,6 +11,10 @@ export class MediaError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
 export function mediaFailure(error: unknown, res: Response): boolean {
+  if (error instanceof MediaLimitError) {
+    res.set('Retry-After',String(error.retryAfter)).set('Cache-Control','no-store').status(429).json({error:error.message})
+    return true
+  }
   if (!(error instanceof MediaError)) return false
   res.status(error.status).json({ error: error.message })
   return true
@@ -36,7 +41,12 @@ export async function requireOwnedMedia(url: unknown, owner: number) {
   const row = await getOne('SELECT 1 FROM eidola.media_assets WHERE key=$1 AND owner_id=$2 AND status=\'approved\'', [key, owner])
   if (!row) throw new MediaError(422, 'This photo is unavailable for publishing.')
 }
-export async function receivePhoto(input: Buffer, owner: number) {
+export async function receivePhoto(readInput: () => Buffer | Promise<Buffer>, owner: number) {
+  const permit = await transaction(client => reserveMedia(client,owner))
+  return runReservedMedia(permit,async () => processPhoto(await readInput(),owner))
+}
+
+async function processPhoto(input: Buffer, owner: number) {
   let jpeg: Buffer
   try {
     const photo = sharp(input, { limitInputPixels: 48000000, failOn: 'error' })
@@ -81,16 +91,34 @@ async function finishReview(key:string, jpeg:Buffer, initialStatus: 'approved' |
 }
 
 export async function retryOne(key?: string, owner?: number) {
-  const pending = await getOne<{key:string;status:'pending'|'approved'}>(`
-    UPDATE eidola.media_assets SET retry_at=now()+interval '5 minutes', attempts=attempts+1
-    WHERE key=(SELECT key FROM eidola.media_assets WHERE retry_at <= now()
-      AND ((status='pending' AND object_path LIKE 'uploads/%')
-        OR ($1::text IS NULL AND status='approved' AND object_path LIKE 'legacy/%'
-          AND owner_id IS NOT NULL AND reviewed_at IS NULL))
-      AND ($1::text IS NULL OR key=$1 AND owner_id=$2)
-      ORDER BY (status='pending') DESC, retry_at FOR UPDATE SKIP LOCKED LIMIT 1)
-    RETURNING key,status`,[key ?? null,owner ?? null])
-  if (!pending) return false
+  const claim = await transaction(async client => {
+    const {rows:[asset]} = await client.query<{key:string;status:'pending'|'approved';owner_id:number}>(`
+      SELECT key,status,owner_id FROM eidola.media_assets WHERE retry_at <= now() AND owner_id IS NOT NULL
+        AND ((status='pending' AND object_path LIKE 'uploads/%')
+          OR ($1::text IS NULL AND status='approved' AND object_path LIKE 'legacy/%' AND reviewed_at IS NULL))
+        AND ($1::text IS NULL OR key=$1 AND owner_id=$2)
+        ORDER BY (status='pending') DESC, retry_at FOR UPDATE SKIP LOCKED LIMIT 1`,[key ?? null,owner ?? null])
+    if (!asset) return null
+    let permit: string
+    try {
+      permit = await reserveMedia(client,asset.owner_id)
+    } catch (error) {
+      if (!(error instanceof MediaLimitError)) throw error
+      await client.query("UPDATE eidola.media_assets SET retry_at=now()+$2 * interval '1 second' WHERE key=$1",[asset.key,error.retryAfter])
+      return error
+    }
+    await client.query("UPDATE eidola.media_assets SET retry_at=now()+interval '5 minutes', attempts=attempts+1 WHERE key=$1",[asset.key])
+    return {asset,permit}
+  })
+  if (!claim) return false
+  if (claim instanceof MediaLimitError) {
+    if (key) throw claim
+    return false
+  }
+  return runReservedMedia(claim.permit,() => reviewStoredPhoto(claim.asset))
+}
+
+async function reviewStoredPhoto(pending: {key:string;status:'pending'|'approved'}) {
   const bytes = pending.status === 'approved'
     ? await fetch(await delivery(pending.key), {signal:AbortSignal.timeout(25000)})
     : await storage(pending.key,'GET',undefined,true)
@@ -117,7 +145,7 @@ export async function checkedDrawing(input: unknown, owner: number) {
   }
   const match = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(input.dataUrl)
   if (!match) throw new MediaError(400, 'Invalid drawing.')
-  return {dataUrl:(await receivePhoto(Buffer.from(match[1],'base64'),owner)).url}
+  return {dataUrl:(await receivePhoto(() => Buffer.from(match[1],'base64'),owner)).url}
 }
 export async function deleteOwnedPhoto(key: string, owner: number) {
   const removed = await query("UPDATE eidola.media_assets SET status='rejected' WHERE key=$1 AND owner_id=$2 RETURNING key",[key,owner])

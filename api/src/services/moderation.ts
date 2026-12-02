@@ -19,6 +19,7 @@ export function readReview(value: unknown): Review {
 }
 
 export async function inspectPhoto(jpeg: Buffer): Promise<Review> {
+  if (process.env.NODE_ENV === 'test') throw new Error('Live moderation is disabled in tests')
   const token = process.env.AI_GATEWAY_API_KEY || await getVercelOidcToken()
   if (!token) throw new Error('Moderation is unavailable')
   const r = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {

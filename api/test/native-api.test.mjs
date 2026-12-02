@@ -124,4 +124,50 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
   await pool.query('UPDATE eidola.users SET is_admin = true WHERE clerk_user_id = $1', [users[0]])
   const reports = await request('admin/reports', author)
   assert.ok(reports.reports.some(report => report.postId === id))
+  await t.test('media quotas apply before parsing, storage and live moderation', async () => {
+    const { receivePhoto } = await import('../dist/services/media.js')
+    const { inspectPhoto } = await import('../dist/services/moderation.js')
+    await assert.rejects(inspectPhoto(Buffer.alloc(0)), /disabled in tests/)
+    const owner = profiles[0].id
+    const base = 'http://127.0.0.1:' + server.address().port + '/api/upload'
+    const upload = actor => fetch(base,{method:'POST',headers:actor ? {Authorization:'Bearer '+actor} : {}})
+    // Hold admitted requests at the input reader, before storage or moderation.
+    let release, ready
+    const gate = new Promise(resolve => { release = resolve })
+    const bothStarted = new Promise(resolve => { ready = resolve })
+    let started = 0
+    const held = Array.from({length:2}, () => receivePhoto(async () => {
+      if (++started === 2) ready()
+      await gate
+      return Buffer.alloc(0)
+    },owner))
+    const finished = Promise.allSettled(held)
+    try {
+      await bothStarted
+      const burst = await Promise.all(Array.from({length:100}, () => upload(author)))
+      for (const response of burst) {
+        assert.equal(response.status,429)
+        assert.ok(Number(response.headers.get('Retry-After')) >= 1)
+      }
+      assert.equal((await upload(visitor)).status,400)
+      assert.equal((await upload(null)).status,401)
+    } finally { release(); await finished }
+    for (let i=2; i<10; i++) assert.equal((await upload(author)).status,400)
+    const minute = await upload(author)
+    assert.equal(minute.status,429)
+    assert.ok(Number(minute.headers.get('Retry-After')) <= 60)
+    await post('posts',author,{type:'persistent',imageUrl,userDrawing:{dataUrl:'data:image/png;base64,YQ=='}},429)
+    const pending = (await fixtureImage(users[0],'pending')).slice(mediaBase.length)
+    await post('upload/'+pending+'/retry',author,undefined,429)
+    const asset = await pool.query('SELECT status,attempts FROM eidola.media_assets WHERE key=$1',[pending])
+    assert.deepEqual(asset.rows,[{status:'pending',attempts:0}])
+    await pool.query("UPDATE eidola.media_admissions SET started_at=now()-interval '1 hour' WHERE owner_id=$1",[owner])
+    await pool.query("INSERT INTO eidola.media_admissions(id,owner_id,started_at) SELECT gen_random_uuid(),$1,now()-interval '1 hour' FROM generate_series(1,90)",[owner])
+    const daily = await upload(author)
+    assert.equal(daily.status,429)
+    assert.ok(Number(daily.headers.get('Retry-After')) > 22 * 3600)
+    await pool.query("UPDATE eidola.media_admissions SET started_at=now()-interval '25 hours' WHERE owner_id=$1",[owner])
+    assert.equal((await upload(author)).status,400)
+  })
+
 })

@@ -2,18 +2,28 @@ import { getMany } from '../services/db.js'
 import { Router } from 'express'
 import multer from 'multer'
 import { requireAuth } from '../middleware/auth.js'
-import { deleteOwnedPhoto, delivery, mediaFailure, receivePhoto, retryOne } from '../services/media.js'
+import { mediaLimits } from '../services/mediaLimits.js'
+import { MediaError, deleteOwnedPhoto, delivery, mediaFailure, receivePhoto, retryOne } from '../services/media.js'
 
 const router = Router()
 const maxFileSize = 10 * 1024 * 1024
 const allowedTypes = ['image/jpeg','image/png','image/gif','image/webp']
 const upload = multer({storage:multer.memoryStorage(),limits:{fileSize:maxFileSize,files:1}})
 
-router.post('/', requireAuth, upload.single('file'), async (req,res,next) => {
-  if (!req.file) return res.status(400).json({error:'No file uploaded'})
+const readFile = upload.single('file')
+router.post('/', requireAuth, async (req,res,next) => {
   try {
-    const asset = await receivePhoto(req.file.buffer,req.userId!)
-    res.json({...asset,name:req.file.originalname})
+    const asset = await receivePhoto(() => new Promise<Buffer>((resolve,reject) => {
+      readFile(req,res,error => {
+        if (error instanceof multer.MulterError) {
+          return reject(new MediaError(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400,error.message))
+        }
+        if (error) return reject(error)
+        if (!req.file) return reject(new MediaError(400,'No file uploaded'))
+        resolve(req.file.buffer)
+      })
+    }),req.userId!)
+    res.json({...asset,name:req.file!.originalname})
   } catch (error) { if (!mediaFailure(error,res)) next(error) }
 })
 router.get('/media/:key', async (req,res,next) => {
@@ -45,5 +55,5 @@ router.get('/review-pending', async (req,res,next) => {
   }
   catch(error) { if (!mediaFailure(error,res)) next(error) }
 })
-router.get('/config', (_req,res) => { res.json({maxFileSize,allowedTypes,endpoint:'/api/upload'}) })
+router.get('/config', (_req,res) => { res.json({maxFileSize,allowedTypes,mediaLimits,endpoint:'/api/upload'}) })
 export default router
