@@ -19,28 +19,46 @@ struct SessionView: View {
     @State private var error: String?
     var body: some View {
         Group {
-            if !clerk.isLoaded {
-                VStack(spacing: 16) {
-                    ProgressView("Opening Eidola…")
-                    TaskButton(title: "Retry connection") {
-                        _ = try await clerk.refreshEnvironment()
-                        _ = try await clerk.refreshClient()
-                    }
-                }
-            } else if clerk.isAuthFlowComplete, let session = clerk.session {
+            if clerk.isAuthFlowComplete, let session = clerk.session {
                 Home().id(session.id)
             } else {
                 WelcomeScreen { signingIn = true }
             }
         }
-        .sheet(isPresented: $signingIn) { AuthView().environment(clerk) }
+        .sheet(isPresented: $signingIn) {
+            AccountSignIn().environment(clerk)
+        }
         .onChange(of: clerk.session?.tasks?.isEmpty, initial: true) { _, empty in
             if empty == false { signingIn = true }
         }
         .onOpenURL { url in
-            Task { do { try await clerk.handle(url) } catch { self.error = error.localizedDescription } }
+            guard !signingIn else { return } // AuthView handles callbacks while presented.
+            Task { do { try await clerk.handle(url) } catch { self.error = "Couldn’t complete sign-in. Please try again." } }
         }
         .errorAlert($error)
+    }
+}
+
+private struct AccountSignIn: View {
+    @Environment(Clerk.self) private var clerk
+    @State private var failed = false
+    @State private var attempt = 0
+
+    var body: some View {
+        if clerk.environment != nil {
+            AuthView()
+        } else {
+            VStack(spacing: 16) {
+                if failed {
+                    Text("Couldn’t connect to Eidola sign-in.")
+                    Button("Try again") { attempt += 1 }
+                } else { ProgressView("Opening sign-in…") }
+            }.task(id: attempt) {
+                failed = false
+                do { _ = try await clerk.refreshEnvironment() }
+                catch { if !Task.isCancelled { failed = true } }
+            }
+        }
     }
 }
 
@@ -77,7 +95,7 @@ private struct WelcomeScreen: View {
                     Button(action: signIn) {
                         Label("Sign In", systemImage: "rectangle.portrait.and.arrow.right")
                             .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 16)
-                            .foregroundStyle(.white).background(.black, in: RoundedRectangle(cornerRadius: 16))
+                            .foregroundStyle(.white).background(.black, in: Capsule())
                     }.buttonStyle(.plain).frame(maxWidth: 320).padding(.top, 40)
                         .accessibilityIdentifier("welcome.signIn")
                     Text("Sign in securely with your existing account")

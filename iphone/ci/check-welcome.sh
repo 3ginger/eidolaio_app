@@ -16,11 +16,13 @@ destination="platform=iOS Simulator,id=$device"
 xcodebuild -project Eidola.xcodeproj -scheme Eidola -configuration Release -jobs 2 \
   -destination "$destination" -derivedDataPath "$work/DerivedData" \
   -packageCachePath "$RUNNER_TOOL_CACHE/eidola-packages" -clonedSourcePackagesDirPath "$work/packages" \
-  CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build-for-testing
+  CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- ARCHS=arm64 build-for-testing
 stage=$(mktemp -d /private/tmp/eidola-testexec.XXXXXXXX)
 ditto "$work/DerivedData/Build/Products" "$stage/Products"
 manifests=("$stage"/Products/*.xctestrun)
 test "${#manifests[@]}" -eq 1
+status=0
 xcodebuild test-without-building -xctestrun "${manifests[0]}" -destination "$destination" \
-  -parallel-testing-enabled NO -resultBundlePath "$work/Welcome.xcresult"
+  -parallel-testing-enabled NO -resultBundlePath "$work/Welcome.xcresult" || status=$?
 xcrun xcresulttool export attachments --path "$work/Welcome.xcresult" --output-path "$RUNNER_TEMP/eidola-welcome-$GITHUB_RUN_ID"
+exit "$status"

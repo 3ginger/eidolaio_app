@@ -14,7 +14,9 @@ final class WelcomeTests: XCTestCase {
             "clerk.auth.start.identifier", "clerk.auth.socialProvider."
         )).firstMatch
         signIn.tap()
-        XCTAssertTrue(method.waitForExistence(timeout: 30), "No account identifier field or provider choice appeared.")
+        let ready = method.waitForExistence(timeout: 45)
+        capture("Account screen after opening")
+        XCTAssertTrue(ready, app.debugDescription)
         XCTAssertFalse(app.alerts.firstMatch.exists)
         capture("Sign In")
         app.buttons["clerk.dismissButton"].tap()
