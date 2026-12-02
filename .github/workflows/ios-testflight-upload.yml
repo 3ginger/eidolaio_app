@@ -68,9 +68,10 @@ jobs:
           printf '%s\n' "$ASC_PRIVATE_KEY_P8" > "$API_PRIVATE_KEYS_DIR/AuthKey_$ASC_KEY_ID.p8"
           unset ASC_PRIVATE_KEY_P8
           args=(--type ios -f "$RELEASE_DIR/Eidola.ipa" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
-          xcrun altool --validate-app "${args[@]}"
+          # The current ContentDelivery uploader stalls on analysis transfer on this Mac.
+          xcrun altool --use-old-altool --validate-app "${args[@]}"
           if [[ "$SUBMIT" == true ]]; then
-            xcrun altool --upload-app "${args[@]}"
+            xcrun altool --use-old-altool --upload-app "${args[@]}"
             echo 'Apple accepted the upload for processing.' >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Clean up download and temporary credentials
