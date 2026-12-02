@@ -114,6 +114,10 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
     const answer = type === 'text' ? { textGuess: 'face' } : { drawingData: { dataUrl: visitorImage } }
     const submission = await post(base + '/submit', visitor, answer, 201)
     assert.equal(submission.rank, 1)
+    const feedCard = (await request('feed',visitor)).posts.find(item => item.id === challenge.id)
+    assert.equal(feedCard.submissionsCount,1)
+    assert.equal(feedCard.hasSubmitted,true)
+    assert.equal(feedCard.challengeType,type)
     const saved = await request(base + '/my-submission', visitor)
     assert.deepEqual(saved.drawingData, answer.drawingData ?? null)
     assert.equal(saved.textGuess, answer.textGuess ?? null)

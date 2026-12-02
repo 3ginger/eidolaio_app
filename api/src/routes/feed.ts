@@ -15,6 +15,12 @@ interface PostRow {
   is_nsfw: boolean
   user_caption: string | null
   user_drawing: object | null
+  address: string | null
+  challenge_type: string | null
+  challenge_difficulty: string | null
+  submissions_count: number
+  chain_parent_id: number | null
+  has_submitted: boolean
   is_challenge: boolean
   likes_count: number
   comments_count: number
@@ -83,6 +89,7 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
              EXISTS(SELECT 1 FROM eidola.likes WHERE post_id = c.id AND user_id = $1) as is_liked,
              EXISTS(SELECT 1 FROM eidola.sus WHERE post_id = c.id AND user_id = $1) as is_sus,
              EXISTS(SELECT 1 FROM eidola.real_votes WHERE post_id = c.id AND user_id = $1) as is_real,
+             EXISTS(SELECT 1 FROM eidola.challenge_submissions WHERE challenge_id = c.id AND user_id = $1) as has_submitted,
              c.user_id = $1 as is_owner
       FROM combined c
       JOIN eidola.users u ON c.user_id = u.id
@@ -124,6 +131,7 @@ router.get('/explore', optionalAuth, async (req: Request, res: Response) => {
                ${req.userId ? 'EXISTS(SELECT 1 FROM eidola.likes WHERE post_id = p.id AND user_id = $6) as is_liked' : 'false as is_liked'},
                ${req.userId ? 'EXISTS(SELECT 1 FROM eidola.sus WHERE post_id = p.id AND user_id = $6) as is_sus' : 'false as is_sus'},
                ${req.userId ? 'EXISTS(SELECT 1 FROM eidola.real_votes WHERE post_id = p.id AND user_id = $6) as is_real' : 'false as is_real'},
+               ${req.userId ? 'EXISTS(SELECT 1 FROM eidola.challenge_submissions WHERE challenge_id = p.id AND user_id = $6) as has_submitted' : 'false as has_submitted'},
                ${req.userId ? 'p.user_id = $6 as is_owner' : 'false as is_owner'}
         FROM eidola.posts p
         JOIN eidola.users u ON p.user_id = u.id
@@ -143,6 +151,7 @@ router.get('/explore', optionalAuth, async (req: Request, res: Response) => {
                ${req.userId ? 'EXISTS(SELECT 1 FROM eidola.likes WHERE post_id = p.id AND user_id = $3) as is_liked' : 'false as is_liked'},
                ${req.userId ? 'EXISTS(SELECT 1 FROM eidola.sus WHERE post_id = p.id AND user_id = $3) as is_sus' : 'false as is_sus'},
                ${req.userId ? 'EXISTS(SELECT 1 FROM eidola.real_votes WHERE post_id = p.id AND user_id = $3) as is_real' : 'false as is_real'},
+               ${req.userId ? 'EXISTS(SELECT 1 FROM eidola.challenge_submissions WHERE challenge_id = p.id AND user_id = $3) as has_submitted' : 'false as has_submitted'},
                ${req.userId ? 'p.user_id = $3 as is_owner' : 'false as is_owner'}
         FROM eidola.posts p
         JOIN eidola.users u ON p.user_id = u.id
@@ -256,6 +265,12 @@ function formatPost(post: PostRow) {
     isNsfw: post.is_nsfw,
     userCaption: post.user_caption,
     userDrawing: post.user_drawing,
+    address: post.address,
+    challengeType: post.challenge_type,
+    challengeDifficulty: post.challenge_difficulty,
+    submissionsCount: post.submissions_count,
+    hasSubmitted: post.has_submitted,
+    chainParentId: post.chain_parent_id,
     isChallenge: post.is_challenge,
     likesCount: post.likes_count,
     commentsCount: post.comments_count,
