@@ -27,5 +27,23 @@ test "${#manifests[@]}" -eq 1
 status=0
 xcodebuild test-without-building -xctestrun "${manifests[0]}" -destination "$destination" \
   -parallel-testing-enabled NO -resultBundlePath "$work/Welcome.xcresult" || status=$?
-xcrun xcresulttool export attachments --path "$work/Welcome.xcresult" --output-path "$RUNNER_TEMP/eidola-welcome-$GITHUB_RUN_ID"
+attachments="$RUNNER_TEMP/eidola-welcome-$GITHUB_RUN_ID"
+xcrun xcresulttool export attachments --path "$work/Welcome.xcresult" --output-path "$attachments"
+python3 - "$attachments" "$RUNNER_TEMP/eidola-screens-$GITHUB_RUN_ID" <<'PYTHON'
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+source, output = map(pathlib.Path, sys.argv[1:])
+output.mkdir(exist_ok=True)
+for test in json.loads((source / "manifest.json").read_text()):
+    for item in test.get("attachments", []):
+        name = item["suggestedHumanReadableName"].split("_0_", 1)[0]
+        if not item["exportedFileName"].endswith(".png") or not re.fullmatch(r"[A-Za-z][A-Za-z -]+", name):
+            continue
+        subprocess.run(["sips", "-Z", "960", "-s", "format", "jpeg", str(source / item["exportedFileName"]),
+                        "--out", str(output / (name + ".jpg"))], check=True, stdout=subprocess.DEVNULL)
+PYTHON
 exit "$status"

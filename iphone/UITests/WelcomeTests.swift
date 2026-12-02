@@ -66,10 +66,48 @@ final class WelcomeTests: XCTestCase {
     app.coordinate(withNormalizedOffset: center).tap()
     XCTAssertTrue(app.buttons["Close preview"].waitForExistence(timeout: 10), app.debugDescription)
     capture("Explore - discovery preview")
-    app.buttons["Close preview"].tap()
+    let discovery = app.buttons["eidola.openDiscovery"]
+    XCTAssertTrue(discovery.waitForExistence(timeout: 5))
+    discovery.tap()
+    let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Comments ("))
+      .firstMatch
+    XCTAssertTrue(comments.waitForExistence(timeout: 25))
+    capture("Discovery - detail")
+    if !comments.isHittable { app.swipeUp() }
+    comments.tap()
+    XCTAssertTrue(app.navigationBars["Comments"].waitForExistence(timeout: 10))
+    capture("Discovery - comments")
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    if app.buttons["Close preview"].exists { app.buttons["Close preview"].tap() }
     app.segmentedControls.buttons.element(boundBy: 1).tap()
     XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 8))
     capture("Explore - photo grid")
+  }
+
+  func testChallengeOpensOriginalPhotoAndDrawingStudio() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "challenges"
+    app.launch()
+    let drawingFilter = app.segmentedControls.buttons["Drawing"]
+    XCTAssertTrue(drawingFilter.waitForExistence(timeout: 20))
+    drawingFilter.tap()
+    let card = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "eidola.challenge.")
+    ).firstMatch
+    XCTAssertTrue(card.waitForExistence(timeout: 30))
+    capture("Challenges - discoveries")
+    card.tap()
+    let challenge = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Challenge ·"))
+      .firstMatch
+    XCTAssertTrue(app.navigationBars["Challenges"].waitForNonExistence(timeout: 10))
+    for _ in 0..<4 where !challenge.isHittable { app.swipeUp() }
+    XCTAssertTrue(challenge.isHittable)
+    challenge.tap()
+    XCTAssertTrue(app.navigationBars["Drawing challenge"].waitForExistence(timeout: 15))
+    XCTAssertTrue(app.buttons["Submit drawing"].waitForExistence(timeout: 30))
+    capture("Challenge - drawing")
   }
 
   func testZSignInAndLoadOwnProfile() throws {

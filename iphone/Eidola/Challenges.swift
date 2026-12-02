@@ -47,7 +47,7 @@ struct ChallengesScreen: View {
               }.padding(12)
             }.background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
               .clipShape(RoundedRectangle(cornerRadius: 16))
-          }
+          }.accessibilityIdentifier("eidola.challenge.\(post.id)")
         }
       }.padding(.horizontal)
     }.navigationTitle("Challenges").refreshable { revision += 1 }

@@ -28,10 +28,9 @@ enum API {
         var request = URLRequest(url: endpoint)
         request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let publicRead = method == "GET" && ["feed/map","user/tags/all"].contains(path)
         if let token = try await Clerk.shared.auth.getToken() {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        } else if !publicRead { throw ServiceError(message: "Sign in to continue.") }
+        } else if method != "GET" { throw ServiceError(message: "Sign in to continue.") }
         return request
     }
 

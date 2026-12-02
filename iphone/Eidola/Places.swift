@@ -245,7 +245,7 @@ struct ExploreScreen: View {
                   }.foregroundStyle(.primary)
                   Spacer()
                 }
-              }.buttonStyle(.plain)
+              }.buttonStyle(.plain).accessibilityIdentifier("eidola.openDiscovery")
               Button {
                 chosen = nil
               } label: {

@@ -18,6 +18,7 @@ struct EidolaApp: App {
         switch ProcessInfo.processInfo.environment["EIDOLA_REFERENCE_SCENE"] {
         case "create": NavigationStack { Composer { _ in } }
         case "explore": NavigationStack { ExploreScreen() }
+        case "challenges": NavigationStack { ChallengesScreen() }
         default: SessionView()
         }
         #else
