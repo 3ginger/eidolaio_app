@@ -152,7 +152,7 @@ struct InkStudio: View {
   }
 
   var body: some View {
-    VStack {
+    VStack(spacing: 0) {
       GeometryReader { proxy in
         let scale = min(proxy.size.width / size.width, proxy.size.height / size.height)
         ZStack {
@@ -164,46 +164,33 @@ struct InkStudio: View {
           .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
       }.frame(maxWidth: .infinity, maxHeight: .infinity).background(
         Color(red: 0.067, green: 0.094, blue: 0.153))
-      HStack {
-        Button {
-          erasing = false
-        } label: {
-          Image(systemName: "pencil.tip")
-        }.accessibilityLabel("Pen")
-          .foregroundStyle(erasing ? Color.secondary : .orange)
-        Button {
-          erasing = true
-        } label: {
-          Image(systemName: "eraser")
-        }.accessibilityLabel("Eraser")
-          .foregroundStyle(erasing ? Color.orange : .secondary)
-        Spacer()
-        Button {
-          width = max(1, width - 4)
-        } label: {
-          Image(systemName: "minus")
-        }.accessibilityLabel("Thinner brush")
-        Text("\(Int(width))px").monospacedDigit().font(.caption)
-        Button {
-          width = min(50, width + 4)
-        } label: {
-          Image(systemName: "plus")
-        }.accessibilityLabel("Thicker brush")
-        Spacer()
+      HStack(spacing: 2) {
+        tool("Pen", "pencil.tip", selected: !erasing) { erasing = false }
+        tool("Eraser", "eraser", selected: erasing) { erasing = true }
+        Spacer(minLength: 2)
+        tool("Thinner brush", "minus") { width = max(1, width - 4) }
+        Text("\(Int(width))px").monospacedDigit().font(.caption.weight(.medium))
+        tool("Thicker brush", "plus") { width = min(50, width + 4) }
+        Spacer(minLength: 2)
         ColorPicker("Ink", selection: $color, supportsOpacity: false).labelsHidden()
-        Button {
-          canvas.undoManager?.undo()
-        } label: {
-          Image(systemName: "arrow.uturn.backward")
-        }.accessibilityLabel("Undo")
-        Button {
-          canvas.undoManager?.redo()
-        } label: {
-          Image(systemName: "arrow.uturn.forward")
-        }.accessibilityLabel("Redo")
-      }.padding(.horizontal, 12).padding(.vertical, 8).background(Color(.systemBackground))
+          .onChange(of: color) { _, _ in erasing = false }
+        tool("Undo", "arrow.uturn.backward") { canvas.undoManager?.undo() }
+        tool("Redo", "arrow.uturn.forward") { canvas.undoManager?.redo() }
+      }.padding(.horizontal, 6).padding(.vertical, 6)
+        .background(Color(.systemBackground)).overlay(alignment: .top) { Divider() }
     }
   }
+
+  private func tool(_ label: String, _ icon: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Image(systemName: icon).font(.system(size: 17, weight: .medium))
+        .foregroundStyle(selected ? Color.white : .primary)
+        .frame(width: 34, height: 34)
+        .background(selected ? Color.accentColor : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 9))
+        .frame(minHeight: 44)
+    }.buttonStyle(.plain).accessibilityLabel(label)
+  }
+
 }
 
 private struct InkCanvas: UIViewRepresentable {

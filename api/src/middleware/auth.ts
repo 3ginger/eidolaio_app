@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomInt } from 'node:crypto'
 import { Request, Response, NextFunction } from 'express'
 import { clerkClient, getAuth } from '@clerk/express'
 import { getOne, query } from '../services/db.js'
@@ -43,16 +43,21 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     )
 
     if (!user) {
-      // Create user with default username
-      const username = `user_${randomUUID()}`
-      const result = await query<DbUser>(
-        `INSERT INTO eidola.users (clerk_user_id, username)
-         VALUES ($1, $2)
-         ON CONFLICT (clerk_user_id) DO UPDATE SET clerk_user_id = EXCLUDED.clerk_user_id
-         RETURNING id, clerk_user_id, username`,
-        [auth.userId, username]
-      )
-      user = result.rows[0]
+      const words = ['cloud', 'river', 'moss', 'ember', 'fern', 'moon', 'reed', 'dune']
+      // Retry only handle collisions. Concurrent sign-ins still resolve to the same Clerk account.
+      for (let attempt = 0; !user; attempt++) {
+        const handle = words[randomInt(words.length)] + '-finder-' + randomInt(10000,100000)
+        try {
+          const result = await query<DbUser>(
+            `INSERT INTO eidola.users (clerk_user_id, username) VALUES ($1,$2)
+             ON CONFLICT (clerk_user_id) DO UPDATE SET clerk_user_id = EXCLUDED.clerk_user_id
+             RETURNING id, clerk_user_id, username`, [auth.userId,handle])
+          user = result.rows[0]
+        } catch (error) {
+          const pg = error as {code?: string; constraint?: string}
+          if (pg.code !== '23505' || pg.constraint !== 'users_username_key' || attempt >= 7) throw error
+        }
+      }
     }
 
     req.userId = user.id

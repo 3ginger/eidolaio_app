@@ -252,7 +252,12 @@ struct Composer: View {
         dismiss()
       }
     }
-    .sheet(isPresented: $camera) { CameraPicker { pick($0) } }
+    .fullScreenCover(isPresented: $camera) {
+      CameraPicker { pick($0) }
+        .ignoresSafeArea()
+        .background(Color.black.ignoresSafeArea())
+        .statusBarHidden()
+    }
     .sheet(isPresented: $locating) { LocationPicker(place: $draft.place, address: $draft.address) }
     .task {
       restore()

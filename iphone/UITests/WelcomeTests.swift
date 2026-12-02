@@ -43,8 +43,35 @@ final class WelcomeTests: XCTestCase {
     app.buttons["Next"].tap()
     XCTAssertTrue(app.navigationBars["Post Details"].exists)
     capture("Create - details")
+    let addLocation = app.buttons["Add location"]
+    for _ in 0..<4 where !addLocation.isHittable { app.swipeUp() }
+    addLocation.tap()
+    let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+    if allow.waitForExistence(timeout: 5) { allow.tap() }
+    // The simulator is at 51.4319, -0.1031. A hardcoded city or an empty selection fails here.
+    let fix = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "51.4319")).firstMatch
+    XCTAssertTrue(fix.waitForExistence(timeout: 20), app.debugDescription)
+    XCTAssertTrue(app.buttons["Done"].isEnabled)
+    capture("Create - current location")
+    app.buttons["Done"].tap()
     app.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(app.navigationBars["Draw what you see"].exists)
+  }
+
+  func testCreateClosesBackToFeedAndCanReopen() {
+    let app = XCUIApplication()
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "home"
+    app.launch()
+    let create = app.buttons["Create"]
+    XCTAssertTrue(create.waitForExistence(timeout: 20))
+    create.tap()
+    XCTAssertTrue(app.buttons["Camera"].waitForExistence(timeout: 10))
+    app.buttons["Close"].tap()
+    XCTAssertTrue(app.buttons["Feed"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Feed"].isSelected)
+    capture("Feed - actions and navigation")
+    create.tap()
+    XCTAssertTrue(app.buttons["Gallery"].waitForExistence(timeout: 10))
   }
 
   func testExploreMapAndPhotoGrid() {
@@ -150,7 +177,7 @@ final class WelcomeTests: XCTestCase {
     let allowPaste = app.alerts.buttons["Allow Paste"]
     if allowPaste.waitForExistence(timeout: 2) { allowPaste.tap() }
     app.buttons["clerk.auth.signIn.continue"].tap()
-    let profile = app.tabBars.buttons["Profile"]
+    let profile = app.buttons["Profile"]
     XCTAssertTrue(profile.waitForExistence(timeout: 60))
     profile.tap()
     XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30))

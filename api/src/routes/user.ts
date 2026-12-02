@@ -103,7 +103,7 @@ router.patch('/me', requireAuth, async (req: Request, res: Response) => {
     // Check username uniqueness if changing
     if (username) {
       const existing = await getOne<{ id: number }>(
-        'SELECT id FROM eidola.users WHERE username = $1 AND id != $2',
+        'SELECT id FROM eidola.users WHERE (username = $1 OR previous_generated_username = $1) AND id != $2',
         [username, req.userId]
       )
       if (existing) {
@@ -136,7 +136,7 @@ router.get('/:username', optionalAuth, async (req: Request, res: Response) => {
     const { username } = req.params
 
     const user = await getOne<UserRow>(
-      'SELECT * FROM eidola.users WHERE username = $1',
+      'SELECT * FROM eidola.users WHERE username = $1 OR previous_generated_username = $1',
       [username]
     )
 
@@ -196,7 +196,7 @@ router.get('/:username/posts', optionalAuth, async (req: Request, res: Response)
 
     // Get user ID and test user status
     const user = await getOne<{ id: number; is_test_user: boolean }>(
-      'SELECT id, COALESCE(is_test_user, false) as is_test_user FROM eidola.users WHERE username = $1',
+      'SELECT id, COALESCE(is_test_user, false) as is_test_user FROM eidola.users WHERE username = $1 OR previous_generated_username = $1',
       [username]
     )
     if (!user) {
@@ -251,7 +251,7 @@ router.post('/:username/follow', requireAuth, async (req: Request, res: Response
     const { username } = req.params
 
     // Get user to follow
-    const userToFollow = await getOne<{ id: number }>('SELECT id FROM eidola.users WHERE username = $1', [username])
+    const userToFollow = await getOne<{ id: number }>('SELECT id FROM eidola.users WHERE username = $1 OR previous_generated_username = $1', [username])
     if (!userToFollow) {
       return res.status(404).json({ error: 'User not found' })
     }
@@ -321,7 +321,7 @@ router.put('/me/interests', requireAuth, async (req: Request, res: Response) => 
 // Sync user from Clerk webhook
 router.post('/sync', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { clerkUserId, username, displayName, avatarUrl } = req.body
+    const { clerkUserId, displayName, avatarUrl } = req.body
 
     if (clerkUserId !== req.clerkUserId) return res.status(403).json({error:'Invalid account'})
     if (avatarUrl) await requireOwnedMedia(avatarUrl, req.userId!)
@@ -330,13 +330,9 @@ router.post('/sync', requireAuth, async (req: Request, res: Response) => {
     }
 
     await query(
-      `INSERT INTO eidola.users (clerk_user_id, username, display_name, avatar_url)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (clerk_user_id) DO UPDATE SET
-         display_name = COALESCE($3, eidola.users.display_name),
-         avatar_url = COALESCE($4, eidola.users.avatar_url),
-         updated_at = NOW()`,
-      [clerkUserId, username || `user_${Date.now()}`, displayName, avatarUrl]
+      `UPDATE eidola.users SET display_name = COALESCE($2,display_name),
+         avatar_url = COALESCE($3,avatar_url), updated_at = NOW() WHERE clerk_user_id=$1`,
+      [clerkUserId, displayName, avatarUrl]
     )
 
     res.json({ success: true })

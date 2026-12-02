@@ -12,7 +12,7 @@ struct FeedCard: View {
     try await refresh()
   }
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 0) {
       HStack {
         if let author = post.author {
           NavigationLink {
@@ -31,7 +31,7 @@ struct FeedCard: View {
                   .frame(width: 34, height: 34).background(.thinMaterial, in: Circle())
               }
               VStack(alignment: .leading) {
-                Text(author).font(.headline)
+                Text(post.user?.displayName?.nonEmpty ?? author).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if let address = post.address {
                   Label(address, systemImage: "mappin").font(.caption).foregroundStyle(.secondary)
                 }
@@ -40,9 +40,13 @@ struct FeedCard: View {
           }
         }
         Spacer()
-        if post.isChallenge == true { Image(systemName: "trophy").foregroundStyle(.purple) }
+        if post.isChallenge == true {
+          Label("Challenge", systemImage: "trophy").font(.caption.weight(.semibold))
+            .foregroundStyle(.purple).padding(.horizontal, 9).padding(.vertical, 5)
+            .background(.purple.opacity(0.1), in: Capsule())
+        }
         if let end = post.expiresAt { Label(displayDate(end), systemImage: "clock").font(.caption) }
-      }
+      }.padding(.horizontal, 14).padding(.vertical, 10)
       Photo(
         url: post.imageUrl, drawing: annotated ? post.userDrawing : nil,
         sensitive: post.isNsfw == true
@@ -62,57 +66,85 @@ struct FeedCard: View {
           guard current.isLiked != true else { return }
           Task { do { try await act("like") } catch { failure = error.localizedDescription } }
         })
-      NavigationLink {
-        PostScreen(id: post.id)
-      } label: {
-        VStack(alignment: .leading) {
-          Text(post.title ?? (post.isChallenge == true ? "Open challenge" : "Open discovery"))
-            .bold()
-          if post.isChallenge != true, let caption = post.userCaption { Text(caption) }
-
+      VStack(alignment: .leading, spacing: 5) {
+        HStack(spacing: 16) {
+          TaskButton(title: "\(current.likesCount ?? 0)", icon: current.isLiked == true ? "heart.fill" : "heart") {
+            try await act("like")
+          }.foregroundStyle(current.isLiked == true ? Color.red : .primary)
+            .accessibilityLabel("Likes: \(current.likesCount ?? 0)")
+          NavigationLink {
+            CommentsScreen(id: post.id) { Task { try? await refresh() } }
+          } label: {
+            Label("\(current.commentsCount ?? 0)", systemImage: "bubble.right")
+          }.accessibilityLabel("Comments: \(current.commentsCount ?? 0)")
+          if post.type == "persistent" {
+            NavigationLink {
+              ChainScreen(id: current.chainParentId ?? post.id)
+            } label: {
+              Label("\(current.checkinsCount ?? 0)", systemImage: "mappin.and.ellipse")
+            }.foregroundStyle(.teal).accessibilityLabel("Photo chain")
+          }
+          if post.isChallenge == true {
+            NavigationLink {
+              ChallengeDetail(post: current) { Task { try? await refresh() } }
+            } label: {
+              Label("\(current.submissionsCount ?? 0)", systemImage: "trophy")
+            }.foregroundStyle(.purple).accessibilityLabel("Open challenge")
+          }
+          Spacer(minLength: 0)
+          ShareLink(item: URL(string: "https://eidola.io/post/\(post.id)")!) {
+            Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+          }.accessibilityLabel("Share discovery")
+        }.labelStyle(FeedActionLabel())
+        if current.isBusted == true {
+          Label("Author confirmed AI use", systemImage: "sparkles").font(.subheadline)
+        } else {
+          HStack(spacing: 8) {
+            vote("Real", action: "real", icon: "checkmark.circle", color: .green, active: current.isReal == true)
+            vote("AI?", action: "sus", icon: "sparkles", color: .purple, active: current.isSus == true)
+            Spacer()
+            if let real = current.realCount, let sus = current.susCount, real + sus > 0 {
+              Text("\(real) real · \(sus) AI?").font(.caption).foregroundStyle(.secondary)
+            }
+          }
+          if current.isOwner == true && (current.realCount ?? 0) + (current.susCount ?? 0) > 0 {
+            Confession(path: "posts/\(post.id)") { Task { try? await refresh() } }
+          }
         }
-      }
-      HStack {
-        TaskButton(
-          title: "\(current.likesCount ?? 0)",
-          icon: current.isLiked == true ? "heart.fill" : "heart"
-        ) { try await act("like") }
         NavigationLink {
-          CommentsScreen(id: post.id) { Task { try? await refresh() } }
+          PostScreen(id: post.id)
         } label: {
-          Label("\(current.commentsCount ?? 0)", systemImage: "text.bubble")
+          VStack(alignment: .leading, spacing: 4) {
+            Text(post.title?.nonEmpty ?? (post.isChallenge == true ? "Open challenge" : "Open discovery"))
+              .font(.subheadline.bold())
+            if post.isChallenge != true, let caption = post.userCaption?.nonEmpty { Text(caption).font(.subheadline) }
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
         }
-        Spacer()
-        ShareLink(item: URL(string: "https://eidola.io/post/\(post.id)")!) {
-          Image(systemName: "square.and.arrow.up")
-        }
-      }
-      if current.isBusted == true {
-        Label("Author confirmed AI use", systemImage: "sparkles")
-      } else {
-        HStack {
-          TaskButton(
-            title: "Real · \(current.realCount ?? 0)",
-            icon: current.isReal == true ? "checkmark.circle.fill" : "checkmark.circle"
-          ) { try await act("real") }
-          TaskButton(
-            title: "Sus · \(current.susCount ?? 0)",
-            icon: current.isSus == true ? "flag.fill" : "flag"
-          ) { try await act("sus") }
-        }
-        if let real = current.realCount, let sus = current.susCount, real + sus > 0 {
-          ProgressView(value: Double(real), total: Double(real + sus)).tint(.green)
-            .accessibilityLabel("Real votes").accessibilityValue("\(real) of \(real+sus)")
-        }
-        if current.isOwner == true && (current.realCount ?? 0) + (current.susCount ?? 0) > 0 {
-          Confession(path: "posts/\(post.id)") { Task { try? await refresh() } }
-        }
-      }
-      if post.type == "persistent" {
-        NavigationLink("Photo chain") { ChainScreen(id: current.chainParentId ?? post.id) }
-      }
-    }.padding(.vertical, 8).buttonStyle(.borderless).errorAlert($failure)
+      }.padding(.horizontal, 14).padding(.bottom, 9)
+      Divider()
+    }.buttonStyle(.plain).errorAlert($failure)
   }
+
+  private func vote(_ title: String, action: String, icon: String, color: Color, active: Bool) -> some View {
+    TaskButton(title: title, icon: icon) { try await act(action) }
+      .font(.caption.bold()).foregroundStyle(active ? Color.white : .primary)
+      .padding(.horizontal, 12).padding(.vertical, 7)
+      .background(active ? color : Color(.secondarySystemBackground), in: Capsule())
+      .accessibilityAddTraits(active ? .isSelected : [])
+  }
+}
+
+private struct FeedActionLabel: LabelStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    HStack(spacing: 5) {
+      configuration.icon.font(.system(size: 20))
+      configuration.title.font(.subheadline.weight(.medium)).monospacedDigit()
+    }.frame(minHeight: 44).contentShape(Rectangle())
+  }
+}
+
+private extension String {
+  var nonEmpty: String? { isEmpty ? nil : self }
 }
 
 struct PostScreen: View {
@@ -133,7 +165,7 @@ struct PostScreen: View {
       List {
         Section {
           if let author = post.author {
-            NavigationLink("@\(author)") { ProfileScreen(username: author) }
+            NavigationLink(post.user?.displayName?.nonEmpty ?? "@\(author)") { ProfileScreen(username: author) }
           }
           Photo(
             url: post.imageUrl, drawing: showDrawing ? post.userDrawing : nil,

@@ -16,6 +16,7 @@ struct EidolaApp: App {
     @ViewBuilder private var root: some View {
         #if targetEnvironment(simulator)
         switch ProcessInfo.processInfo.environment["EIDOLA_REFERENCE_SCENE"] {
+        case "home": Home()
         case "create": NavigationStack { Composer { _ in } }
         case "explore": NavigationStack { ExploreScreen() }
         case "challenges": NavigationStack { ChallengesScreen() }
@@ -131,6 +132,7 @@ private struct WelcomeScreen: View {
 
 struct Home: View {
     @State private var selected = 0
+    @State private var visited: Set<Int> = [0]
     @State private var compose = false
     @State private var path: [Int] = []
     @State private var revision = 0
@@ -138,34 +140,25 @@ struct Home: View {
     @Environment(\.scenePhase) private var phase
     private struct Count: Decodable { let count: Int }
     var body: some View {
-        TabView(selection: Binding(get: { selected }, set: { tab in
-            if tab == 4 { compose = true } else { selected = tab }
-        })) {
-            NavigationStack(path: $path) {
-                List {
-                    PagedRows(path: "feed", refreshID: revision) { (post: Post) in FeedCard(post: post) }
-                }.listStyle(.plain).navigationTitle("Eidola").navigationBarTitleDisplayMode(.inline)
-                    .refreshable { revision += 1 }
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Image("FeedLogo").resizable().scaledToFit().frame(height: 38).accessibilityLabel("Eidola")
-                        }
-                        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            NavigationLink {
-                                NotificationsScreen()
-                            } label: {
-                                Label(
-                                    "Notifications (\(unread) unread)",
-                                    systemImage: unread > 0 ? "bell.badge.fill" : "bell")
-                            }
-                        }
-                    }.navigationDestination(for: Int.self) { PostScreen(id: $0) }
-            }.tabItem { Label("Feed", systemImage: "house") }.tag(0)
-            NavigationStack { ExploreScreen() }.tabItem { Label("Explore", systemImage: "map") }.tag(1)
-            Color.clear.tabItem { Label("Create", systemImage: "plus.square") }.tag(4)
-            NavigationStack { ChallengesScreen() }.tabItem { Label("Challenges", systemImage: "trophy") }.tag(2)
-            NavigationStack { ProfileScreen(username: nil) }.tabItem { Label("Profile", systemImage: "person") }.tag(3)
+        ZStack {
+            ForEach(visited.sorted(), id: \.self) { tab in
+                screen(tab)
+                    .opacity(selected == tab ? 1 : 0)
+                    .allowsHitTesting(selected == tab)
+                    .accessibilityHidden(selected != tab)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 0) {
+                tabButton(0, "Feed", "house")
+                tabButton(1, "Explore", "map")
+                tabButton(4, "Create", "plus")
+                tabButton(2, "Challenges", "trophy")
+                tabButton(3, "Profile", "person")
+            }
+            .padding(.horizontal, 8).padding(.top, 5)
+            .background(Color(.systemBackground).ignoresSafeArea(edges: .bottom))
+            .overlay(alignment: .top) { Divider() }
         }
         .fullScreenCover(isPresented: $compose) {
             NavigationStack {
@@ -185,4 +178,57 @@ struct Home: View {
             }
         }
     }
+
+    @ViewBuilder private func screen(_ tab: Int) -> some View {
+        switch tab {
+        case 1: NavigationStack { ExploreScreen() }
+        case 2: NavigationStack { ChallengesScreen() }
+        case 3: NavigationStack { ProfileScreen(username: nil) }
+        default:
+            NavigationStack(path: $path) {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        PagedRows(path: "feed", refreshID: revision) { (post: Post) in FeedCard(post: post) }
+                    }
+                }.navigationTitle("Eidola").navigationBarTitleDisplayMode(.inline)
+                    .refreshable { revision += 1 }
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Image("FeedLogo").resizable().scaledToFit().frame(height: 38).accessibilityLabel("Eidola")
+                        }
+                        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            NavigationLink {
+                                NotificationsScreen()
+                            } label: {
+                                Label(
+                                    "Notifications (\(unread) unread)",
+                                    systemImage: unread > 0 ? "bell.badge.fill" : "bell")
+                            }
+                        }
+                    }.navigationDestination(for: Int.self) { PostScreen(id: $0) }
+            }
+        }
+    }
+
+    private func tabButton(_ tab: Int, _ label: String, _ icon: String) -> some View {
+        Button {
+            if tab == 4 { compose = true }
+            else { visited.insert(tab); selected = tab }
+        } label: {
+            Group {
+                if tab == 4 {
+                    Image(systemName: icon).font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white).frame(width: 42, height: 38)
+                        .background(LinearGradient(colors: [.orange, .purple], startPoint: .topLeading,
+                                                   endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 12))
+                } else {
+                    Image(systemName: icon).font(.system(size: 22, weight: selected == tab ? .semibold : .regular))
+                        .foregroundStyle(selected == tab ? Color.accentColor : .secondary)
+                }
+            }.frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(label)
+            .accessibilityAddTraits(selected == tab ? .isSelected : [])
+    }
+
 }

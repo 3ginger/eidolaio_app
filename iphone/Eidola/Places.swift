@@ -44,10 +44,8 @@ struct LocationPicker: View {
   @Binding var place: Place?
   @Binding var address: String
   @StateObject private var locator = Locator()
-  @State private var position: MapCameraPosition = .region(
-    MKCoordinateRegion(
-      center: CLLocationCoordinate2D(latitude: 51.505, longitude: -0.09),
-      latitudinalMeters: 8000, longitudinalMeters: 8000))
+  @State private var position: MapCameraPosition = .automatic
+  @State private var followNextFix = false
   @State private var selected: Place?
   @State private var label = ""
   @State private var search = ""
@@ -69,6 +67,7 @@ struct LocationPicker: View {
             VStack(alignment: .leading) {
               ForEach(matches.prefix(5), id: \.self) { item in
                 Button {
+                  followNextFix = false
                   search = ""
                   searching = false
                   select(item.placemark.coordinate, name: item.placemark.title ?? item.name)
@@ -86,12 +85,14 @@ struct LocationPicker: View {
           }.onTapGesture { point in
             if let coordinate = proxy.convert(point, from: .local) {
               searching = false
+              followNextFix = false
               select(coordinate)
             }
           }
         }
         .overlay(alignment: .bottomTrailing) {
           Button {
+            followNextFix = true
             locator.request()
           } label: {
             Image(systemName: "location.fill").padding(12).background(
@@ -121,8 +122,18 @@ struct LocationPicker: View {
           }.disabled(selected == nil)
         }
       }
-      .onAppear { if let place { select(place.coordinate, name: address) } }
-      .onChange(of: locator.place) { _, point in if let point { select(point.coordinate) } }
+      .onAppear {
+        if let place { select(place.coordinate, name: address) }
+        else {
+          followNextFix = true
+          locator.request()
+        }
+      }
+      .onReceive(locator.$place) { point in
+        guard followNextFix, let point else { return }
+        followNextFix = false
+        select(point.coordinate)
+      }
       .task(id: search) {
         matches = []
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -164,10 +175,7 @@ struct ExploreScreen: View {
   @State private var loadedPreview: Int?
   @State private var chosen: Int?
   @State private var visibleRegion: MKCoordinateRegion?
-  @State private var position: MapCameraPosition = .region(
-    MKCoordinateRegion(
-      center: CLLocationCoordinate2D(latitude: 51.505, longitude: -0.09),
-      span: MKCoordinateSpan(latitudeDelta: 30, longitudeDelta: 30)))
+  @State private var position: MapCameraPosition = .automatic
 
   var body: some View {
     Resource(key: "\(locator.place?.lat ?? 0)-\(locator.place?.lng ?? 0)") {
@@ -271,6 +279,7 @@ struct ExploreScreen: View {
         }.pickerStyle(.segmented).frame(width: 100)
       }
       .task { locator.request() }
+      .errorAlert($locator.error)
       .onChange(of: locator.place) { _, place in
         if let place {
           position = .region(

@@ -58,6 +58,11 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
   const profiles = await Promise.all(Array.from({ length: 4 }, () => request('user/me', author)))
   assert.ok(profiles.every(profile => profile.id === profiles[0].id))
   const name = profiles[0].username
+  assert.match(name, /^[a-z]+-finder-[0-9]{5}$/)
+  const previous = 'user_' + randomUUID()
+  await pool.query('UPDATE eidola.users SET previous_generated_username=$1 WHERE id=$2',[previous,profiles[0].id])
+  assert.equal((await request('user/'+previous,author)).username,name)
+  await request('user/'+previous+'/posts',author)
   await request('user/me', visitor)
   await post('user/' + name + '/follow', visitor)
   const mediaBase = 'https://api.eidola.io/api/upload/media/'
