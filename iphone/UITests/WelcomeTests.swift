@@ -69,6 +69,9 @@ final class WelcomeTests: XCTestCase {
     app.buttons["Close"].tap()
     XCTAssertTrue(app.buttons["Feed"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["Feed"].isSelected)
+    let likes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Likes:")).firstMatch
+    XCTAssertTrue(likes.waitForExistence(timeout: 25), app.debugDescription)
+    XCTAssertTrue(app.buttons["Real"].firstMatch.exists || app.staticTexts["Author confirmed AI use"].firstMatch.exists)
     capture("Feed - actions and navigation")
     create.tap()
     XCTAssertTrue(app.buttons["Gallery"].waitForExistence(timeout: 10))

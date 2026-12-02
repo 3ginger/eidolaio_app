@@ -2,6 +2,10 @@ import ClerkKit
 import ClerkKitUI
 import SwiftUI
 
+extension Color {
+    static let eidolaOrange = Color(red: 0.82, green: 0.34, blue: 0.12)
+}
+
 @main
 struct EidolaApp: App {
     init() {
@@ -10,13 +14,13 @@ struct EidolaApp: App {
     }
     var body: some Scene {
         WindowGroup {
-            root.environment(Clerk.shared).tint(Color(red: 0.82, green: 0.34, blue: 0.12))
+            root.environment(Clerk.shared).tint(.eidolaOrange)
         }
     }
     @ViewBuilder private var root: some View {
         #if targetEnvironment(simulator)
         switch ProcessInfo.processInfo.environment["EIDOLA_REFERENCE_SCENE"] {
-        case "home": Home()
+        case "home": Home(feedPath: "feed/explore")
         case "create": NavigationStack { Composer { _ in } }
         case "explore": NavigationStack { ExploreScreen() }
         case "challenges": NavigationStack { ChallengesScreen() }
@@ -131,6 +135,7 @@ private struct WelcomeScreen: View {
 }
 
 struct Home: View {
+    var feedPath = "feed"
     @State private var selected = 0
     @State private var visited: Set<Int> = [0]
     @State private var compose = false
@@ -188,7 +193,7 @@ struct Home: View {
             NavigationStack(path: $path) {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        PagedRows(path: "feed", refreshID: revision) { (post: Post) in FeedCard(post: post) }
+                        PagedRows(path: feedPath, refreshID: revision) { (post: Post) in FeedCard(post: post) }
                     }
                 }.navigationTitle("Eidola").navigationBarTitleDisplayMode(.inline)
                     .refreshable { revision += 1 }
@@ -224,7 +229,7 @@ struct Home: View {
                                                    endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 12))
                 } else {
                     Image(systemName: icon).font(.system(size: 22, weight: selected == tab ? .semibold : .regular))
-                        .foregroundStyle(selected == tab ? Color.accentColor : .secondary)
+                        .foregroundStyle(selected == tab ? Color.eidolaOrange : .secondary)
                 }
             }.frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(label)

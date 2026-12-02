@@ -186,7 +186,7 @@ struct InkStudio: View {
       Image(systemName: icon).font(.system(size: 17, weight: .medium))
         .foregroundStyle(selected ? Color.white : .primary)
         .frame(width: 34, height: 34)
-        .background(selected ? Color.accentColor : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 9))
+        .background(selected ? Color.eidolaOrange : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 9))
         .frame(minHeight: 44)
     }.buttonStyle(.plain).accessibilityLabel(label)
   }
