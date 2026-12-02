@@ -63,12 +63,21 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
   const mediaBase = 'https://api.eidola.io/api/upload/media/'
   async function fixtureImage(owner, status = 'approved') {
     const key = randomUUID()
-    await pool.query("INSERT INTO eidola.media_assets(key,owner_id,status,object_path,content_type,bytes) SELECT $1,id,$3,$1,'image/jpeg',1 FROM eidola.users WHERE clerk_user_id=$2", [key,owner,status])
+    await pool.query("INSERT INTO eidola.media_assets(key,owner_id,status,object_path,content_type,bytes) SELECT $1,id,$3,'uploads/'||$1,'image/jpeg',1 FROM eidola.users WHERE clerk_user_id=$2", [key,owner,status])
     return mediaBase + key
   }
   const imageUrl = await fixtureImage(users[0])
   const visitorImage = await fixtureImage(users[1])
   const blockedImage = await fixtureImage(users[0], 'rejected')
+  const blockedKey = blockedImage.slice(mediaBase.length)
+  await request('upload/status', null, {status:401})
+  const ownStatus = (await request('upload/status', author)).find(upload => upload.key === blockedKey)
+  assert.equal(ownStatus.status, 'rejected')
+  assert.deepEqual(Object.keys(ownStatus).sort(), ['createdAt','key','status'])
+  assert.ok(!(await request('upload/status', visitor)).some(upload => upload.key === blockedKey))
+  await request('user/me', author, {method:'PATCH',body:{avatarUrl:blockedImage},status:422})
+  await post('posts', author, {type:'persistent',imageUrl,thumbnailUrl:blockedImage},422)
+  await post('posts', author, {type:'persistent',imageUrl,userDrawing:{dataUrl:blockedImage}},422)
   await post('posts', author, { type:'persistent',imageUrl: blockedImage },422)
   await post('posts', visitor, { type:'persistent',imageUrl },422)
   await post('posts', author, { type:'persistent',imageUrl:'https://example.invalid/unreviewed' },400)
