@@ -13,17 +13,33 @@ final class Locator: NSObject, ObservableObject, CLLocationManagerDelegate {
   @Published var error: String?
   private var requested = false
 
-  override init() {
+  private let forExplore: Bool
+
+  init(forExplore: Bool = false) {
+    self.forExplore = forExplore
     super.init()
     manager.delegate = self
-    manager.desiredAccuracy = kCLLocationAccuracyBest
+    manager.desiredAccuracy = forExplore ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyBest
   }
   func request() {
     requested = true
+    error = nil
     switch manager.authorizationStatus {
     case .notDetermined: manager.requestWhenInUseAuthorization()
-    case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
-    default: error = "Location access is off. Enable it in iPhone Settings to use your position."
+    case .authorizedAlways, .authorizedWhenInUse:
+      if forExplore {
+        if let cached = manager.location, cached.horizontalAccuracy >= 0,
+          cached.horizontalAccuracy <= 1000, abs(cached.timestamp.timeIntervalSinceNow) < 300 {
+          place = Place(lat: cached.coordinate.latitude, lng: cached.coordinate.longitude)
+        } else {
+          place = nil
+        }
+      }
+      manager.requestLocation()
+    default:
+      requested = false
+      place = nil
+      error = "Location access is off. Enable it in iPhone Settings to use your position."
     }
   }
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -169,7 +185,16 @@ struct LocationPicker: View {
 }
 
 struct ExploreScreen: View {
-  @StateObject private var locator = Locator()
+  var isActive = true
+  @Environment(\.scenePhase) private var phase
+  @StateObject private var locator = Locator(forExplore: true)
+  @State private var posts: [Post] = []
+  @State private var loading = false
+  @State private var feedError: String?
+  @State private var retry = 0
+  @State private var browseWithoutLocation = false
+  @State private var hasCenter = false
+  @State private var recenterRequested = true
   @State private var list = false
   @State private var loadedGrid = Set<Int>()
   @State private var loadedPreview: Int?
@@ -178,13 +203,25 @@ struct ExploreScreen: View {
   @State private var position: MapCameraPosition = .automatic
 
   var body: some View {
-    Resource(key: "\(locator.place?.lat ?? 0)-\(locator.place?.lng ?? 0)") {
-      try await API.fetch("feed/map", locator.place?.query ?? [:])
-    } content: { (posts: [Post]) in
-      if posts.isEmpty {
-        ContentUnavailableView(
-          "No discoveries yet", systemImage: "mappin",
-          description: Text("Be the first to share a pareidolia discovery in your area!"))
+    Group {
+      if !hasCenter && !browseWithoutLocation {
+        if let error = locator.error {
+          ContentUnavailableView {
+            Label("Location unavailable", systemImage: "location.slash")
+          } description: {
+            Text(error)
+          } actions: {
+            Button("Try again") { locate() }
+            Button("Browse all discoveries") { browseWithoutLocation = true }
+          }
+        } else {
+          ProgressView("Finding your location…")
+        }
+      } else if list && posts.isEmpty {
+        if loading { ProgressView() }
+        else if feedError == nil {
+          ContentUnavailableView("No discoveries nearby", systemImage: "mappin")
+        }
       } else if list {
         ScrollView {
           LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 8) {
@@ -242,6 +279,13 @@ struct ExploreScreen: View {
                 }
               }
             }
+        }.overlay(alignment: .topTrailing) {
+          Button { locate() } label: {
+            Image(systemName: "location.fill").frame(width: 44, height: 44)
+              .background(.regularMaterial, in: Circle())
+          }.padding(10).accessibilityLabel("Center on my location")
+            .accessibilityIdentifier("explore.recenter")
+            .accessibilityValue(viewportDescription)
         }.overlay(alignment: .bottom) {
           if let post = posts.first(where: { $0.id == chosen }) {
             HStack(alignment: .top) {
@@ -271,22 +315,65 @@ struct ExploreScreen: View {
           }
         }
       }
-    }.navigationTitle("Explore").navigationBarTitleDisplayMode(.inline)
+    }
+    .overlay(alignment: .topLeading) {
+      if let feedError {
+        Button { retry += 1 } label: { Label("Retry loading photos", systemImage: "arrow.clockwise") }
+          .padding(8).background(.regularMaterial, in: Capsule()).padding(8)
+          .accessibilityHint(feedError)
+      }
+    }
+    .navigationTitle("Explore").navigationBarTitleDisplayMode(.inline)
       .toolbar {
         Picker("View", selection: $list) {
           Image(systemName: "map").tag(false).accessibilityLabel("Map")
           Image(systemName: "list.bullet").tag(true).accessibilityLabel("List")
         }.pickerStyle(.segmented).frame(width: 100)
       }
-      .task { locator.request() }
-      .errorAlert($locator.error)
-      .onChange(of: locator.place) { _, place in
-        if let place {
-          position = .region(
-            MKCoordinateRegion(
-              center: place.coordinate, latitudinalMeters: 4500, longitudinalMeters: 4500))
-        }
+      .task(id: isActive && phase == .active) {
+        if isActive && phase == .active { locate() }
       }
+      .onReceive(locator.$place) { place in
+        guard let place else { hasCenter = false; return }
+        guard recenterRequested || !position.positionedByUser else { return }
+        position = .region(MKCoordinateRegion(center: place.coordinate,
+          latitudinalMeters: 2200, longitudinalMeters: 2200))
+        hasCenter = true
+        recenterRequested = false
+        browseWithoutLocation = false
+      }
+      .task(id: feedKey) {
+        guard let feedKey else { return }
+        loading = true
+        feedError = nil
+        do {
+          let nearby: [Post] = try await API.fetch("feed/map", locator.place?.query ?? [:])
+          try Task.checkCancellation()
+          posts = nearby
+        } catch {
+          guard !Task.isCancelled else { return }
+          feedError = error.localizedDescription
+        }
+        if !Task.isCancelled && feedKey == self.feedKey { loading = false }
+      }
+  }
+
+  private func locate() {
+    recenterRequested = true
+    chosen = nil
+    locator.request()
+  }
+
+  private var feedKey: String? {
+    if let place = locator.place { return "\(place.lat),\(place.lng):\(retry)" }
+    return browseWithoutLocation ? "all:\(retry)" : nil
+  }
+
+  private var viewportDescription: String {
+    guard let region = visibleRegion else { return "" }
+    let width = region.span.longitudeDelta * 111.32 * cos(region.center.latitude * .pi / 180)
+    return String(format: "Center %.4f, %.4f; width %.2f km", locale: Locale(identifier: "en_US_POSIX"),
+                  region.center.latitude, region.center.longitude, width)
   }
 
   private func thumbnail(_ post: Post, loaded: @escaping () -> Void = {}) -> some View {

@@ -1,3 +1,4 @@
+import CoreLocation
 import UIKit
 import XCTest
 
@@ -107,15 +108,47 @@ final class WelcomeTests: XCTestCase {
     XCTAssertTrue(app.buttons["Gallery"].waitForExistence(timeout: 10))
   }
 
+  func testExploreOpensAtNeighborhoodScaleInNewYork() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "home"
+    let newYork = CLLocation(latitude: 40.7215, longitude: -74.0015)
+    XCUIDevice.shared.location = XCUILocation(location: newYork)
+    defer { XCUIDevice.shared.location = nil }
+    app.launch()
+    app.buttons["Explore"].tap()
+    let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+    if allow.waitForExistence(timeout: 2) { allow.tap() }
+
+    let recenter = app.buttons["explore.recenter"]
+    // Read MapKit's rendered viewport, independently of the requested camera and the pins API.
+    let nearby = NSPredicate { _, _ in
+      guard let value = recenter.value as? String else { return false }
+      let numbers = value.split { !($0.isNumber || $0 == "." || $0 == "-") }.compactMap { Double($0) }
+      guard numbers.count == 3 else { return false }
+      let center = CLLocation(latitude: numbers[0], longitude: numbers[1])
+      return center.distance(from: newYork) < 500 && numbers[2] > 0 && numbers[2] < 5
+    }
+    XCTAssertTrue(recenter.waitForExistence(timeout: 10))
+    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: nearby, object: recenter)],
+                                 timeout: 5), .completed)
+    capture("Explore - New York neighborhood")
+    app.maps.firstMatch.swipeLeft()
+    app.buttons["Feed"].tap()
+    app.buttons["Explore"].tap()
+    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: nearby, object: recenter)],
+                                 timeout: 5), .completed)
+  }
+
   func testExploreMapAndPhotoGrid() {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "explore"
     app.launch()
-    XCTAssertTrue(app.maps.firstMatch.waitForExistence(timeout: 45), app.debugDescription)
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     let allow = springboard.buttons["Allow While Using App"]
     if allow.waitForExistence(timeout: 5) { allow.tap() }
+    XCTAssertTrue(app.maps.firstMatch.waitForExistence(timeout: 15), app.debugDescription)
     let marker = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH %@", "eidola.marker.")
     ).firstMatch

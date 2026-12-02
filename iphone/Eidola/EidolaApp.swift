@@ -186,7 +186,7 @@ struct Home: View {
 
     @ViewBuilder private func screen(_ tab: Int) -> some View {
         switch tab {
-        case 1: NavigationStack { ExploreScreen() }
+        case 1: NavigationStack { ExploreScreen(isActive: selected == 1) }
         case 2: NavigationStack { ChallengesScreen() }
         case 3: NavigationStack { ProfileScreen(username: nil) }
         default:
