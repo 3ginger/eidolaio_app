@@ -13,7 +13,7 @@ xcodebuild -project Eidola.xcodeproj -scheme Eidola -configuration Debug \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-To run on a device, select the existing Apple Developer team and an iPhone in Xcode. Check that the existing Clerk application allows the iOS bundle identifier and the SDK callback `io.eidola.app://callback`. The **Continue to Eidola** button opens the existing Clerk Account Portal through a system authentication session. ClerkKit manages the local session and obtains tokens for the API. Existing profile and post ownership comes from the Clerk user ID mapped by the backend.
+To run on a device, select the existing Apple Developer team and an iPhone in Xcode. Check that the existing Clerk application allows the iOS bundle identifier and the SDK callback `io.eidola.app://callback`. The **Sign In** button presents the native Clerk authentication form for the existing Eidola instance. ClerkKit manages the local session and obtains tokens for the API. Existing profile and post ownership comes from the Clerk user ID mapped by the backend.
 
 ## Verify on iPhone
 

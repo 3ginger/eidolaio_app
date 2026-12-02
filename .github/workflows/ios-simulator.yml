@@ -46,6 +46,14 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = io.eidola.app
           lipo "$app/Eidola" -verify_arch arm64
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Eidola-Simulator.zip"
+          bash ci/check-welcome.sh "$work"
+      - name: Save sign-in screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: eidola-sign-in-${{ github.run_id }}
+          path: ${{ runner.temp }}/eidola-welcome-${{ github.run_id }}/
+          retention-days: 14
+          if-no-files-found: error
       - name: Save simulator app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

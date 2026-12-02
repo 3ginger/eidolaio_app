@@ -7,7 +7,9 @@
       </BuildActionEntry>
     </BuildActionEntries>
   </BuildAction>
-  <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" />
+  <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB">
+    <Testables><TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="C3167803CAF7D37013DA2740" BuildableName="EidolaUITests.xctest" BlueprintName="EidolaUITests" ReferencedContainer="container:Eidola.xcodeproj" /></TestableReference></Testables>
+  </TestAction>
   <LaunchAction buildConfiguration="Debug">
     <BuildableProductRunnable runnableDebuggingMode="0">
       <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="0E8A3AD980EC179856012B7E" BuildableName="Eidola.app" BlueprintName="Eidola" ReferencedContainer="container:Eidola.xcodeproj" />
