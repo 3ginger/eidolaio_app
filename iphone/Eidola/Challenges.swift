@@ -89,21 +89,25 @@ struct ChallengeDetail: View {
         TaskButton(title: "Submit answer") { try await submit(["textGuess": text]) }
           .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       } else {
-        Resource(load: {
-          let (data, response) = try await URLSession.shared.data(from: post.imageUrl)
-          guard (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: data)
-          else {
-            throw ServiceError(message: "Couldn’t open the challenge photo.")
-          }
-          return image
-        }) { photo in
-          InkStudio(photo: photo, drawing: $drawing)
-          TaskButton(title: "Submit drawing") {
-            guard let payload = try InkStudio.payload(photo: photo, drawing: drawing) else {
-              return
+        Color(.secondarySystemBackground).aspectRatio(1, contentMode: .fit).overlay {
+          Resource(load: {
+            let (data, response) = try await URLSession.shared.data(from: post.imageUrl)
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: data)
+            else {
+              throw ServiceError(message: "Couldn’t open the challenge photo.")
             }
-            try await submit(["drawingData": payload])
-          }.disabled(drawing.strokes.isEmpty)
+            return image
+          }) { photo in
+            VStack(spacing: 8) {
+              InkStudio(photo: photo, drawing: $drawing)
+              TaskButton(title: "Submit drawing") {
+                guard let payload = try InkStudio.payload(photo: photo, drawing: drawing) else {
+                  return
+                }
+                try await submit(["drawingData": payload])
+              }.disabled(drawing.strokes.isEmpty)
+            }
+          }
         }
       }
       DisclosureGroup("Leaderboard", isExpanded: $showingRanks) {

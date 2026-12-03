@@ -149,6 +149,8 @@ struct PagedRows<Item: Decodable & Identifiable, Row: View>: View where Item.ID 
   }
 }
 
+// The slot takes its size from the card width. Loading, errors, drawings and
+// the remote image only paint inside it, including for older non-square photos.
 struct Photo: View {
   let url: URL
   var drawing: Drawing?
@@ -156,26 +158,76 @@ struct Photo: View {
   @State private var reveal = false
 
   var body: some View {
-    if sensitive && !reveal {
-      Button {
-        reveal = true
-      } label: {
-        Label("Show sensitive photo", systemImage: "eye.slash")
-          .frame(maxWidth: .infinity, minHeight: 130)
-      }
-    } else if let bytes = drawing?.imageBytes, let image = UIImage(data: bytes) {
-      Image(uiImage: image).resizable().scaledToFit()
-    } else {
-      AsyncImage(
-        url: drawing?.dataUrl.flatMap { $0.hasPrefix("https://") ? URL(string: $0) : nil } ?? url
-      ) { phase in
-        switch phase {
-        case .success(let image): image.resizable().scaledToFit()
-        case .failure: Label("Photo unavailable", systemImage: "photo")
-        default: ProgressView().frame(maxWidth: .infinity, minHeight: 100)
+    Color(.secondarySystemBackground).aspectRatio(1, contentMode: .fit)
+      .overlay {
+        if sensitive && !reveal {
+          Button { reveal = true } label: {
+            Label("Show sensitive photo", systemImage: "eye.slash")
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+          }
+        } else if let bytes = drawing?.imageBytes, let image = UIImage(data: bytes) {
+          fitted(Image(uiImage: image))
+        } else {
+          remotePhoto(drawing?.dataUrl.flatMap { $0.hasPrefix("https://") ? URL(string: $0) : nil } ?? url)
         }
       }
+      .clipped()
+  }
+
+  private func fitted(_ image: Image) -> some View {
+    image.resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("Discovery photo").accessibilityIdentifier("discovery.photo.loaded")
+  }
+
+  #if targetEnvironment(simulator)
+  @State private var releasedURL: URL?
+  #endif
+
+  @ViewBuilder private func remotePhoto(_ url: URL) -> some View {
+    #if targetEnvironment(simulator)
+    if ProcessInfo.processInfo.environment["EIDOLA_TEST_SLOW_PHOTOS"] == "1" {
+      imageRequest(releasedURL == url ? url : nil).task(id: url) {
+        do {
+          try await Task.sleep(for: .seconds(8))
+          releasedURL = url
+        } catch {}
+      }
+    } else {
+      imageRequest(url)
     }
+    #else
+    imageRequest(url)
+    #endif
+  }
+
+  private func imageRequest(_ url: URL?) -> some View {
+    AsyncImage(url: url) { phase in
+      switch phase {
+      case .success(let image): fitted(image)
+      case .failure: Label("Photo unavailable", systemImage: "photo")
+      default: PhotoPlaceholder().accessibilityIdentifier("discovery.photo.loading")
+      }
+    }
+  }
+}
+
+struct PhotoPlaceholder: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorScheme) private var colorScheme
+
+  var body: some View {
+    let base = colorScheme == .dark ? Color(white: 0.17) : Color(red: 0.84, green: 0.81, blue: 0.78)
+    Rectangle().fill(base).overlay {
+      let glow = LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
+      if reduceMotion { glow }
+      else {
+        glow.phaseAnimator([false, true]) { gradient, bright in
+          gradient.opacity(bright ? 1 : 0.25)
+        } animation: { _ in .easeInOut(duration: 1.5) }
+      }
+    }
+    .accessibilityElement(children: .ignore).accessibilityLabel("Loading photo")
   }
 }
 
@@ -185,10 +237,12 @@ struct DiscoveryThumbnail: View {
   var body: some View {
     Color.clear.aspectRatio(ratio, contentMode: .fit).overlay {
       GeometryReader { frame in
-        AsyncImage(url: post.thumbnailUrl ?? post.imageUrl) { image in
-          image.resizable().scaledToFill()
-        } placeholder: {
-          Color(.secondarySystemBackground)
+        AsyncImage(url: post.thumbnailUrl ?? post.imageUrl) { phase in
+          switch phase {
+          case .success(let image): image.resizable().scaledToFill()
+          case .failure: Image(systemName: "photo").accessibilityLabel("Photo unavailable")
+          default: PhotoPlaceholder()
+          }
         }
         .frame(width: frame.size.width, height: frame.size.height)
         .blur(radius: post.isNsfw == true ? 12 : 0).clipped()

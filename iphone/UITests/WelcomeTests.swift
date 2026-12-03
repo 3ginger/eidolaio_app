@@ -189,6 +189,48 @@ final class WelcomeTests: XCTestCase {
     capture("Explore - photo grid")
   }
 
+  func testPhotoLoadingKeepsFeedAndDiscoveryLayout() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "home"
+    app.launchEnvironment["EIDOLA_TEST_SLOW_PHOTOS"] = "1"
+    app.launch()
+
+    func verifySlot(below anchor: XCUIElement, screenshot: String) {
+      let loading = app.descendants(matching: .any).matching(identifier: "discovery.photo.loading").firstMatch
+      let loaded = app.descendants(matching: .any).matching(identifier: "discovery.photo.loaded").firstMatch
+      XCTAssertTrue(loading.waitForExistence(timeout: 25), app.debugDescription)
+      let slot = loading.frame
+      XCTAssertGreaterThan(slot.width, 200)
+      XCTAssertEqual(slot.height, slot.width, accuracy: 1)
+      XCTAssertTrue(anchor.exists, app.debugDescription)
+      let before = anchor.frame.minY
+      capture(screenshot)
+      XCTAssertTrue(loaded.waitForExistence(timeout: 45), app.debugDescription)
+      XCTAssertEqual(loaded.frame.minY, slot.minY, accuracy: 1)
+      XCTAssertEqual(loaded.frame.height, slot.height, accuracy: 1)
+      XCTAssertEqual(anchor.frame.minY, before, accuracy: 1)
+    }
+
+    let likes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Likes:")).firstMatch
+    verifySlot(below: likes, screenshot: "Feed - photo loading")
+    let showDrawing = app.buttons["Show drawing"].firstMatch
+    if showDrawing.exists && showDrawing.isHittable {
+      let before = likes.frame.minY
+      showDrawing.tap()
+      XCTAssertTrue(app.buttons["Show original"].firstMatch.waitForExistence(timeout: 5))
+      XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "discovery.photo.loaded")
+        .firstMatch.waitForExistence(timeout: 45))
+      XCTAssertEqual(likes.frame.minY, before, accuracy: 1)
+    }
+    app.buttons["Challenges"].tap()
+    let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "eidola.challenge.")).firstMatch
+    XCTAssertTrue(card.waitForExistence(timeout: 25))
+    card.tap()
+    verifySlot(below: app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Comments (")).firstMatch,
+               screenshot: "Discovery - photo loading")
+  }
+
   func testDiscoveryReportClearsTabBar() {
     continueAfterFailure = false
     let app = XCUIApplication()

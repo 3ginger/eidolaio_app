@@ -294,10 +294,12 @@ struct Composer: View {
   private func chainContext(_ id: Int) -> some View {
     Resource(load: { try await API.fetch("posts/\(id)") }) { (post: Post) in
       HStack {
-        AsyncImage(url: post.thumbnailUrl ?? post.imageUrl) { image in
-          image.resizable().scaledToFill()
-        } placeholder: {
-          Color.secondary.opacity(0.1)
+        AsyncImage(url: post.thumbnailUrl ?? post.imageUrl) { phase in
+          switch phase {
+          case .success(let image): image.resizable().scaledToFill()
+          case .failure: Image(systemName: "photo").accessibilityLabel("Photo unavailable")
+          default: PhotoPlaceholder()
+          }
         }
         .frame(width: 48, height: 48).clipped().cornerRadius(8)
         VStack(alignment: .leading) {

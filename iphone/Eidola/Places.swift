@@ -383,7 +383,7 @@ struct ExploreScreen: View {
         case .success(let image): image.resizable().scaledToFill().onAppear(perform: loaded)
         case .failure:
           Image(systemName: "photo.badge.exclamationmark").accessibilityLabel("Photo unavailable")
-        default: Color(.secondarySystemBackground).overlay { ProgressView().controlSize(.small) }
+        default: PhotoPlaceholder()
         }
       }
       .frame(width: size.size.width, height: size.size.height)
