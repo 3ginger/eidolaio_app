@@ -226,7 +226,10 @@ final class WelcomeTests: XCTestCase {
       XCTAssertTrue(feedPhoto.waitForExistence(timeout: 45))
       XCTAssertEqual(likes.frame.minY, before, accuracy: 1)
     }
-    app.buttons["Challenges"].tap()
+    // The home tab retains its feed, which can contain the same asset as this detail.
+    app.terminate()
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "challenges"
+    app.launch()
     let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "eidola.challenge.")).firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 25))
     card.tap()
