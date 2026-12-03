@@ -204,13 +204,14 @@ final class WelcomeTests: XCTestCase {
       let loaded = elements.matching(identifier: loadedID).firstMatch
       let slot = loading.frame
       XCTAssertGreaterThan(slot.width, 200)
-      XCTAssertEqual(slot.height, slot.width, accuracy: 1)
+      // List separators and accessibility bounds can differ by a few points.
+      XCTAssertEqual(slot.height / slot.width, 1, accuracy: 0.01)
       XCTAssertTrue(anchor.exists, app.debugDescription)
       let before = anchor.frame.minY
       capture(screenshot)
       XCTAssertTrue(loaded.waitForExistence(timeout: 45), app.debugDescription)
-      XCTAssertEqual(loaded.frame.minY, slot.minY, accuracy: 1)
-      XCTAssertEqual(loaded.frame.height, slot.height, accuracy: 1)
+      XCTAssertEqual(loaded.frame.minY, slot.minY, accuracy: 3)
+      XCTAssertEqual(loaded.frame.height, slot.height, accuracy: 3)
       XCTAssertEqual(anchor.frame.minY, before, accuracy: 1)
       return loaded
     }
