@@ -177,7 +177,7 @@ struct Photo: View {
   private func fitted(_ image: Image) -> some View {
     image.resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel("Discovery photo").accessibilityIdentifier("discovery.photo.loaded")
+      .accessibilityLabel("Discovery photo").accessibilityIdentifier("discovery.photo.loaded.\(url.lastPathComponent)")
   }
 
   #if targetEnvironment(simulator)
@@ -206,7 +206,7 @@ struct Photo: View {
       switch phase {
       case .success(let image): fitted(image)
       case .failure: Label("Photo unavailable", systemImage: "photo")
-      default: PhotoPlaceholder().accessibilityIdentifier("discovery.photo.loading")
+      default: PhotoPlaceholder().accessibilityIdentifier("discovery.photo.loading.\(self.url.lastPathComponent)")
       }
     }
   }
