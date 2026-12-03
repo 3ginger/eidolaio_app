@@ -144,7 +144,7 @@ struct Composer: View {
       case .upload:
         VStack(spacing: 16) {
           if let chainID { chainContext(chainID) }
-          Text(chainID == nil ? "What did you spot?" : "Add your photo").font(.title.bold())
+          Text(chainID == nil ? "What did you spot?" : "Add your photo").font(.system(.largeTitle, design: .serif, weight: .bold))
           Text(
             chainID == nil
               ? "Take a photo or upload an image of a pareidolia you’ve discovered"
@@ -161,21 +161,15 @@ struct Composer: View {
             } label: {
               sourceTile("Camera", icon: "camera")
                 .foregroundStyle(.white)
-                .background(
-                  LinearGradient(
-                    colors: [
-                      Color(red: 1, green: 0.55, blue: 0.26),
-                      Color(red: 0.61, green: 0.35, blue: 0.71),
-                    ], startPoint: .topLeading, endPoint: .bottomTrailing)
-                ).clipShape(RoundedRectangle(cornerRadius: 16))
+                .background(Color.journalForest).clipShape(RoundedRectangle(cornerRadius: 16))
             }
             PhotosPicker(selection: $selection, matching: .images) {
               sourceTile("Gallery", icon: "square.and.arrow.up")
-                .foregroundStyle(.primary).background(Color(.secondarySystemBackground)).clipShape(
+                .foregroundStyle(Color.journalInk).background(Color.journalInk.opacity(0.09)).clipShape(
                   RoundedRectangle(cornerRadius: 16))
             }
           }.buttonStyle(.plain).padding(.top, 10)
-        }.padding(24)
+        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.journalPaper)
       case .position:
         if let source {
           CropStudio(photo: source, placement: $placement) {

@@ -83,54 +83,43 @@ private struct AccountSignIn: View {
 
 private struct WelcomeScreen: View {
     let signIn: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
-
-    private let orange = Color(red: 1, green: 0.55, blue: 0.26)
-    private let magenta = Color(red: 0.61, green: 0.35, blue: 0.71)
-    private let teal = Color(red: 0.10, green: 0.74, blue: 0.61)
-
     var body: some View {
         GeometryReader { frame in
-            ZStack {
-                Color(red: 0.973, green: 0.965, blue: 0.953)
-                LinearGradient(colors: [orange, magenta, teal], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .opacity(0.2)
-                ZStack {
-                    glow(orange, size: 288).position(x: 64, y: 64)
-                    glow(magenta, size: 384).position(x: frame.size.width - 112, y: 352)
-                    glow(teal, size: 320).position(x: frame.size.width / 3 + 160, y: frame.size.height - 80)
-                }.opacity(reduceMotion || !pulse ? 1 : 0.55)
-            }.ignoresSafeArea()
             ScrollView {
-                VStack(spacing: 0) {
-                    Image("WelcomeLogo").resizable().scaledToFit().frame(height: 160)
-                        .shadow(color: .black.opacity(0.15), radius: 10, y: 6)
-                        .accessibilityLabel("Eidola")
-                    Text("Welcome to Eidola").font(.largeTitle.weight(.bold)).padding(.top, 32)
-                        .foregroundStyle(Color(red: 0.176, green: 0.216, blue: 0.282))
-                    Text("Share the faces and patterns you see in everyday objects")
-                        .font(.title3).foregroundStyle(.black.opacity(0.65)).frame(maxWidth: 384).padding(.top, 12)
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(spacing: 9) {
+                        Image("FeedLogo").resizable().scaledToFit().frame(width: 50, height: 44)
+                        Text("Eidola").font(.system(.title, design: .serif, weight: .bold))
+                    }.accessibilityElement(children: .ignore).accessibilityLabel("Eidola")
+                    Image("WelcomePrint").resizable().scaledToFit()
+                        .padding(6).background(.white)
+                        .overlay { Rectangle().strokeBorder(.black.opacity(0.15)) }
+                        .rotationEffect(.degrees(-2))
+                        .accessibilityLabel("Two sockets and a curved cable form a smiling face.")
+                        .padding(.vertical, 8)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Welcome to Eidola")
+                            .font(.system(.largeTitle, design: .serif, weight: .bold))
+                        Text("Share the faces and patterns you see in everyday objects.")
+                            .font(.title3)
+                    }
+                    Spacer(minLength: 0)
                     Button(action: signIn) {
-                        Label("Sign In", systemImage: "rectangle.portrait.and.arrow.right")
-                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 16)
-                            .foregroundStyle(.white).background(.black, in: Capsule())
-                    }.buttonStyle(.plain).frame(maxWidth: 320).padding(.top, 40)
-                        .accessibilityIdentifier("welcome.signIn")
-                    Text("Sign in securely with your existing account")
-                        .font(.caption).foregroundStyle(.black.opacity(0.58)).padding(.top, 12)
+                        HStack {
+                            Text("Sign In")
+                            Spacer()
+                            Image(systemName: "arrow.right")
+                        }
+                        .font(.headline).padding(.horizontal, 22).frame(minHeight: 54)
+                        .background(Color.journalForest, in: Capsule()).foregroundStyle(.white)
+                    }.buttonStyle(.plain).accessibilityIdentifier("welcome.signIn")
                     Text("By continuing, you agree to our Terms of Service and Privacy Policy")
-                        .font(.subheadline).foregroundStyle(.black.opacity(0.58)).frame(maxWidth: 320).padding(.top, 32)
-                }.multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 32)
-                    .frame(maxWidth: .infinity, minHeight: frame.size.height)
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.foregroundStyle(Color.journalInk)
+                    .padding(24).frame(maxWidth: 560, minHeight: frame.size.height)
+                    .frame(maxWidth: .infinity)
             }
-        }.onAppear {
-            if !reduceMotion { withAnimation(.easeInOut(duration: 2).repeatForever(autoreverses: true)) { pulse = true } }
-        }
-    }
-
-    private func glow(_ color: Color, size: CGFloat) -> some View {
-        Circle().fill(color.opacity(0.3)).frame(width: size, height: size).blur(radius: 60)
+        }.background(Color.journalPaper.ignoresSafeArea())
     }
 }
 
@@ -156,14 +145,14 @@ struct Home: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack(spacing: 0) {
-                tabButton(0, "Feed", "house")
-                tabButton(1, "Explore", "map")
-                tabButton(4, "Create", "plus")
-                tabButton(2, "Challenges", "trophy")
-                tabButton(3, "Profile", "person")
+                tabButton(0, "Feed", "TabJournal")
+                tabButton(1, "Explore", "TabAtlas")
+                tabButton(4, "Create", "TabCapture")
+                tabButton(2, "Challenges", "TabPennant")
+                tabButton(3, "Profile", "TabPortrait")
             }
-            .padding(.horizontal, 8).padding(.top, 5)
-            .background(Color(.systemBackground).ignoresSafeArea(edges: .bottom))
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .background(Color.journalPaper.ignoresSafeArea(edges: .bottom))
             .overlay(alignment: .top) { Divider() }
         }
         .fullScreenCover(isPresented: $compose) {
@@ -196,11 +185,14 @@ struct Home: View {
                     LazyVStack(spacing: 0) {
                         PagedRows(path: feedPath, refreshID: revision) { (post: Post) in FeedCard(post: post) }
                     }
-                }.navigationTitle("Eidola").navigationBarTitleDisplayMode(.inline)
+                }.background(Color.journalPaper).navigationTitle("Eidola").navigationBarTitleDisplayMode(.inline)
                     .refreshable { revision += 1 }
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
-                            Image("FeedLogo").resizable().scaledToFit().frame(height: 38).accessibilityLabel("Eidola")
+                            HStack(spacing: 4) {
+                                Image("FeedLogo").resizable().scaledToFit().frame(width: 34, height: 32)
+                                Text("Eidola").font(.system(.title3, design: .serif, weight: .bold))
+                            }.accessibilityElement(children: .combine)
                         }
                         ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
                         ToolbarItem(placement: .topBarTrailing) {
@@ -222,17 +214,18 @@ struct Home: View {
             if tab == 4 { compose = true }
             else { visited.insert(tab); selected = tab }
         } label: {
-            Group {
-                if tab == 4 {
-                    Image(systemName: icon).font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white).frame(width: 42, height: 38)
-                        .background(LinearGradient(colors: [.orange, .purple], startPoint: .topLeading,
-                                                   endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 12))
-                } else {
-                    Image(systemName: icon).font(.system(size: 22, weight: selected == tab ? .semibold : .regular))
-                        .foregroundStyle(selected == tab ? Color.eidolaOrange : .secondary)
-                }
-            }.frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())
+            VStack(spacing: 3) {
+                Image(icon).renderingMode(.template).resizable().scaledToFit()
+                    .frame(width: 24, height: 24)
+                    .frame(width: 44, height: 31)
+                    .foregroundStyle(tab == 4 ? Color.white : Color.journalInk)
+                    .background {
+                        if tab == 4 { Capsule().fill(Color.journalForest) }
+                        else if selected == tab { Capsule().fill(Color.eidolaOrange.opacity(0.22)) }
+                    }
+                Text(label).font(.caption2.weight(selected == tab ? .bold : .medium))
+                    .foregroundStyle(Color.journalInk)
+            }.frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(label)
             .accessibilityAddTraits(selected == tab ? .isSelected : [])
     }

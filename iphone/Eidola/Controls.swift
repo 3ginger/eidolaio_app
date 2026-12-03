@@ -250,3 +250,18 @@ struct DiscoveryThumbnail: View {
     }.clipped()
   }
 }
+
+// Paper and ink adapt together so photographic pages retain contrast in dark mode.
+extension Color {
+  static let journalPaper = Color(UIColor { traits in
+    traits.userInterfaceStyle == .dark
+      ? UIColor(red: 0.09, green: 0.10, blue: 0.09, alpha: 1)
+      : UIColor(red: 0.98, green: 0.96, blue: 0.92, alpha: 1)
+  })
+  static let journalInk = Color(UIColor { traits in
+    traits.userInterfaceStyle == .dark
+      ? UIColor(red: 0.97, green: 0.95, blue: 0.90, alpha: 1)
+      : UIColor(red: 0.12, green: 0.14, blue: 0.12, alpha: 1)
+  })
+  static let journalForest = Color(red: 0.12, green: 0.25, blue: 0.22)
+}

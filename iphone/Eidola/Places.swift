@@ -296,7 +296,7 @@ struct ExploreScreen: View {
                   thumbnail(post) { loadedPreview = post.id }.frame(width: 96, height: 84).clipped()
                     .cornerRadius(8)
                   VStack(alignment: .leading, spacing: 4) {
-                    Text(post.title ?? "What do you see?").font(.headline)
+                    Text(post.title ?? "What do you see?").font(.system(.headline, design: .serif, weight: .bold))
                     Text("by @" + (post.author ?? "")).font(.subheadline)
                     if let address = post.address { Text(address).font(.caption) }
                   }.foregroundStyle(.primary)
@@ -310,7 +310,7 @@ struct ExploreScreen: View {
                 Image(systemName: "xmark.circle.fill")
               }
               .accessibilityLabel("Close preview")
-            }.padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }.padding(12).background(Color.journalPaper, in: RoundedRectangle(cornerRadius: 10))
               .padding(8)
           }
         }

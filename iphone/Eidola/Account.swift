@@ -26,10 +26,7 @@ struct ProfileScreen: View {
                 Text(String(user.username.prefix(1)).uppercased()).font(.largeTitle.bold())
                   .foregroundStyle(.white)
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
-                  .background(
-                    LinearGradient(
-                      colors: [.orange, .purple], startPoint: .topLeading, endPoint: .bottomTrailing
-                    ))
+                  .background(Color.journalForest)
               }
             }.frame(width: 76, height: 76).clipShape(Circle()).shadow(radius: 2)
             Spacer()
@@ -41,7 +38,7 @@ struct ProfileScreen: View {
               }.accessibilityLabel("Settings")
             }
           }
-          Text(user.displayName ?? user.username).font(.title2.bold())
+          Text(user.displayName ?? user.username).font(.system(.title, design: .serif, weight: .bold))
           Text("@\(user.username)").foregroundStyle(.secondary)
           if let bio = user.bio { Text(bio) }
           HStack {
@@ -82,7 +79,7 @@ struct ProfileScreen: View {
             }
           }
         }
-      }.navigationTitle("Profile").refreshable { revision += 1 }
+      }.background(Color.journalPaper).navigationTitle("Profile").refreshable { revision += 1 }
     }
   }
   private func stat(_ label: String, _ count: Int) -> some View {

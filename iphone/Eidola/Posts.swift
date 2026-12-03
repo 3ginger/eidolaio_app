@@ -27,8 +27,8 @@ struct FeedCard: View {
                 }
                 .frame(width: 34, height: 34).clipShape(Circle())
               } else {
-                Text(String(author.prefix(1)).uppercased()).font(.headline)
-                  .frame(width: 34, height: 34).background(.thinMaterial, in: Circle())
+                Text(String(author.prefix(1)).uppercased()).font(.system(.headline, design: .serif)).foregroundStyle(.white)
+                  .frame(width: 34, height: 34).background(Color.journalForest, in: Circle())
               }
               VStack(alignment: .leading) {
                 Text(post.user?.displayName?.nonEmpty ?? author).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -42,8 +42,8 @@ struct FeedCard: View {
         Spacer()
         if post.isChallenge == true {
           Label("Challenge", systemImage: "trophy").font(.caption.weight(.semibold))
-            .foregroundStyle(.purple).padding(.horizontal, 9).padding(.vertical, 5)
-            .background(.purple.opacity(0.1), in: Capsule())
+            .foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 5)
+            .background(Color.journalForest, in: Capsule())
         }
         if let end = post.expiresAt { Label(displayDate(end), systemImage: "clock").font(.caption) }
       }.padding(.horizontal, 14).padding(.vertical, 10)
@@ -116,13 +116,13 @@ struct FeedCard: View {
         } label: {
           VStack(alignment: .leading, spacing: 4) {
             Text(post.title?.nonEmpty ?? (post.isChallenge == true ? "Open challenge" : "Open discovery"))
-              .font(.subheadline.bold())
+              .font(.system(.title2, design: .serif, weight: .bold))
             if post.isChallenge != true, let caption = post.userCaption?.nonEmpty { Text(caption).font(.subheadline) }
           }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
         }
       }.padding(.horizontal, 14).padding(.bottom, 9)
       Divider()
-    }.buttonStyle(.plain).errorAlert($failure)
+    }.foregroundStyle(Color.journalInk).background(Color.journalPaper).buttonStyle(.plain).errorAlert($failure)
   }
 
   private func vote(_ title: String, action: String, icon: String, color: Color, active: Bool) -> some View {
@@ -162,61 +162,69 @@ struct PostScreen: View {
   }
   var body: some View {
     Resource(key: "\(revision)", load: { try await API.fetch(endpoint) }) { (post: Post) in
-      List {
-        Section {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
           if let author = post.author {
-            NavigationLink(post.user?.displayName?.nonEmpty ?? "@\(author)") { ProfileScreen(username: author) }
+            NavigationLink { ProfileScreen(username: author) } label: {
+              HStack(spacing: 10) {
+                Text(String(author.prefix(1)).uppercased()).font(.system(.headline, design: .serif))
+                  .frame(width: 34, height: 34).foregroundStyle(.white)
+                  .background(Color.journalForest, in: Circle())
+                Text(post.user?.displayName?.nonEmpty ?? "@\(author)").font(.subheadline.bold())
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+              }.frame(minHeight: 44)
+            }.buttonStyle(.plain).padding(.horizontal, 18).padding(.vertical, 5)
           }
-          Photo(
-            url: post.imageUrl, drawing: showDrawing ? post.userDrawing : nil,
-            sensitive: post.isNsfw == true)
-          if post.isChallenge != true || post.hasSubmitted == true || post.isOwner == true {
-            if post.userDrawing?.dataUrl != nil { Toggle("Show drawing", isOn: $showDrawing) }
-            if let caption = post.userCaption { Text(caption) }
-          }
-          if let tags = post.tags, !tags.isEmpty {
-            Text(tags.map { "#\($0)" }.joined(separator: "  "))
-          }
-          if let address = post.address { Label(address, systemImage: "mappin") }
-          if let end = post.expiresAt { Text("Expires \(displayDate(end))").font(.caption) }
-          TaskButton(
-            title: "\(post.likesCount ?? 0) likes",
-            icon: post.isLiked == true ? "heart.fill" : "heart"
-          ) { try await act("like") }
-          NavigationLink("Comments (\(post.commentsCount ?? 0))") {
-            CommentsScreen(id: id) { revision += 1 }
-          }
-          ShareLink(item: URL(string: "https://eidola.io/post/\(id)")!)
-        }
-        if post.type == "persistent" {
-          NavigationLink("Location chain") { ChainScreen(id: post.chainParentId ?? id) }
-        }
-        if post.isChallenge == true {
-          NavigationLink("Challenge · \(post.challengeDifficulty ?? "")") {
-            ChallengeDetail(post: post) { revision += 1 }
-          }
-        }
-        Section("Authenticity") {
-          Text("\(post.realCount ?? 0) real · \(post.susCount ?? 0) suspicious")
-          if post.isBusted == true {
-            Label("Author confirmed AI use", systemImage: "sparkles")
-          } else {
-            TaskButton(
-              title: "Real",
-              icon: post.isReal == true ? "checkmark.circle.fill" : "checkmark.circle"
-            ) { try await act("real") }
-            TaskButton(title: "Sus", icon: post.isSus == true ? "flag.fill" : "flag") {
-              try await act("sus")
+          Photo(url: post.imageUrl, drawing: maySeeInterpretation(post) && showDrawing ? post.userDrawing : nil,
+                sensitive: post.isNsfw == true)
+            .overlay(alignment: .bottomTrailing) {
+              if maySeeInterpretation(post), post.userDrawing?.dataUrl != nil {
+                Button { showDrawing.toggle() } label: {
+                  Label(showDrawing ? "Show original" : "Show drawing",
+                        systemImage: showDrawing ? "photo" : "pencil.tip")
+                    .font(.caption.bold()).padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(.regularMaterial, in: Capsule())
+                }.padding(8).buttonStyle(.plain)
+              }
             }
-            if post.isOwner == true && (post.susCount ?? 0) + (post.realCount ?? 0) > 0 {
-              Confession(path: endpoint) { revision += 1 }
+          VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 20) {
+              TaskButton(title: "\(post.likesCount ?? 0)", icon: post.isLiked == true ? "heart.fill" : "heart") {
+                try await act("like")
+              }.accessibilityLabel("Likes: \(post.likesCount ?? 0)")
+              NavigationLink { CommentsScreen(id: id) { revision += 1 } } label: {
+                Label("\(post.commentsCount ?? 0)", systemImage: "bubble.right")
+              }.accessibilityLabel("Comments (\(post.commentsCount ?? 0))")
+              Spacer()
+              ShareLink(item: URL(string: "https://eidola.io/post/\(id)")!) {
+                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+              }.accessibilityLabel("Share discovery")
+            }.labelStyle(FeedActionLabel())
+            if let title = post.title?.nonEmpty {
+              Text(title).font(.system(.title, design: .serif, weight: .bold))
             }
-          }
-        }
-        if post.isOwner == true {
-          Button("Delete discovery", role: .destructive) { confirmDelete = true }
-        }
-      }
+            if maySeeInterpretation(post), let caption = post.userCaption?.nonEmpty {
+              Text(caption).font(.system(.title3, design: .serif))
+            }
+            if let tags = post.tags, !tags.isEmpty {
+              Text(tags.map { "#\($0)" }.joined(separator: "  ")).font(.subheadline.weight(.semibold))
+            }
+            if let address = post.address { Label(address, systemImage: "mappin.and.ellipse").font(.subheadline) }
+            if let end = post.expiresAt { Text("Expires \(displayDate(end))").font(.caption) }
+            if post.type == "persistent" {
+              NavigationLink { ChainScreen(id: post.chainParentId ?? id) } label: {
+                Label("Location chain", systemImage: "link").font(.subheadline.bold()).frame(minHeight: 44)
+              }
+            }
+            if post.isChallenge == true { challengeLink(post) }
+            Divider()
+            authenticity(post)
+            if post.isOwner == true {
+              Button("Delete discovery", role: .destructive) { confirmDelete = true }.frame(minHeight: 44)
+            }
+          }.buttonStyle(.plain).padding(.horizontal, 18).padding(.bottom, 22)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+      }.background(Color.journalPaper).foregroundStyle(Color.journalInk)
       .safeAreaInset(edge: .bottom, spacing: 0) {
         Button { report = true } label: {
           Label("Report discovery", systemImage: "flag")
@@ -224,7 +232,7 @@ struct PostScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
-        .background(Color(.systemBackground))
+        .background(Color.journalPaper)
         .overlay(alignment: .top) { Divider() }
       }
       .navigationTitle(post.title ?? "Discovery").navigationBarTitleDisplayMode(.inline)
@@ -242,6 +250,47 @@ struct PostScreen: View {
       }
     }.errorAlert($error)
   }
+
+  private func maySeeInterpretation(_ post: Post) -> Bool {
+    post.isChallenge != true || post.hasSubmitted == true || post.isOwner == true
+  }
+
+  private func challengeLink(_ post: Post) -> some View {
+    NavigationLink { ChallengeDetail(post: post) { revision += 1 } } label: {
+      HStack(spacing: 12) {
+        Image("TabPennant").renderingMode(.template).resizable().frame(width: 28, height: 28)
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Open challenge").font(.system(.title3, design: .serif, weight: .bold))
+          if let difficulty = post.challengeDifficulty { Text(difficulty.capitalized).font(.subheadline) }
+        }
+        Spacer()
+        Image(systemName: "arrow.up.right")
+      }.padding(16).foregroundStyle(.white)
+        .background(Color.journalForest, in: RoundedRectangle(cornerRadius: 10))
+    }.accessibilityLabel("Challenge · \(post.challengeDifficulty ?? "")")
+  }
+
+  private func authenticity(_ post: Post) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Authenticity").font(.system(.title3, design: .serif, weight: .bold))
+      Text("\(post.realCount ?? 0) real · \(post.susCount ?? 0) suspicious")
+        .font(.subheadline).foregroundStyle(.secondary)
+      if post.isBusted == true {
+        Label("Author confirmed AI use", systemImage: "sparkles").font(.subheadline.weight(.medium))
+      } else {
+        HStack(spacing: 12) {
+          TaskButton(title: "Real", icon: post.isReal == true ? "checkmark.circle.fill" : "checkmark.circle") {
+            try await act("real")
+          }
+          TaskButton(title: "Sus", icon: post.isSus == true ? "flag.fill" : "flag") { try await act("sus") }
+        }.buttonStyle(.bordered).controlSize(.large)
+        if post.isOwner == true && (post.susCount ?? 0) + (post.realCount ?? 0) > 0 {
+          Confession(path: endpoint) { revision += 1 }
+        }
+      }
+    }
+  }
+
 }
 
 func displayDate(_ text: String) -> String {

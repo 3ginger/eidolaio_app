@@ -6,7 +6,7 @@ struct ChallengesScreen: View {
   @State private var revision = 0
   var body: some View {
     ScrollView {
-      LazyVStack(spacing: 12) {
+      LazyVStack(spacing: 18) {
         Picker("Answer type", selection: $filter) {
           Text("All").tag("all")
           Text("Drawing").tag("draw")
@@ -35,7 +35,7 @@ struct ChallengesScreen: View {
                   }
                 }
               VStack(alignment: .leading, spacing: 6) {
-                Text(post.title ?? "What do you see?").font(.headline)
+                Text(post.title ?? "What do you see?").font(.system(.title2, design: .serif, weight: .bold))
                 HStack {
                   Text("by @" + (post.author ?? ""))
                   Spacer()
@@ -45,12 +45,12 @@ struct ChallengesScreen: View {
                   Label("Completed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 }
               }.padding(12)
-            }.background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
-              .clipShape(RoundedRectangle(cornerRadius: 16))
+            }.foregroundStyle(Color.journalInk).background(Color.journalInk.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+              .clipShape(RoundedRectangle(cornerRadius: 10))
           }.accessibilityIdentifier("eidola.challenge.\(post.id)")
         }
       }.padding(.horizontal)
-    }.navigationTitle("Challenges").refreshable { revision += 1 }
+    }.background(Color.journalPaper).navigationTitle("Challenges").refreshable { revision += 1 }
   }
 }
 
