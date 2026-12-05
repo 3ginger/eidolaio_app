@@ -46,7 +46,7 @@ struct ProfileScreen: View {
           }
           if username == nil {
             Divider()
-            NavigationLink { UploadStatusScreen() } label: { ActionLine(title: "Upload status", icon: "icloud.and.arrow.up") }
+            NavigationLink { UploadStatusScreen() } label: { ActionLine(title: "Upload status", icon: "icloud.and.arrow.up") }.accessibilityIdentifier("account.uploads")
 
           } else {
             Resource(load: { try await API.fetch("user/me") }) { (me: Profile) in
@@ -112,7 +112,7 @@ struct UploadStatusScreen: View {
                   revision += 1
                 }
               }
-            }.padding().multilineTextAlignment(.center)
+            }.padding().multilineTextAlignment(.center).navigationTitle("Upload status").navigationBarTitleDisplayMode(.inline)
           } label: {
             VStack(alignment: .leading, spacing: 4) {
               Label(upload.status == "pending" ? "Checking photo" : "Upload rejected", systemImage: upload.status == "pending" ? "clock" : "nosign")
@@ -213,10 +213,6 @@ struct NotificationsScreen: View {
   @State private var revision = 0
   var body: some View {
     List {
-      TaskButton(title: "Mark all as read") {
-        try await API.change("notifications/read-all")
-        revision += 1
-      }
       PagedRows(path: "notifications", refreshID: revision, emptyTitle: "No notifications yet") { (notice: Notice) in
         VStack(alignment: .leading, spacing: 6) {
           if let actor = notice.actor {
@@ -232,21 +228,34 @@ struct NotificationsScreen: View {
           }
         }.buttonStyle(.borderless)
       }
-    }.listStyle(.plain).navigationTitle("Activity").refreshable { revision += 1 }
+    }.listStyle(.plain).toolbar {
+      TaskButton(title: "Read all") {
+        try await API.change("notifications/read-all"); revision += 1
+      }
+    }.navigationTitle("Activity").navigationBarTitleDisplayMode(.inline).refreshable { revision += 1 }
   }
 }
 
 struct AdminScreen: View {
   @State private var filter = "pending"
   @State private var revision = 0
+  private func metric(_ name: String, _ count: NumericValue) -> some View {
+    VStack(alignment: .leading, spacing: 3) {
+      Text("\(Int(count.value))").font(.headline)
+      Text(name).font(.caption).foregroundStyle(.secondary)
+    }.frame(maxWidth: .infinity, alignment: .leading)
+  }
   var body: some View {
     List {
       Resource(key: "\(revision)", load: { try await API.fetch("admin/stats") }) { (stats: Stats) in
-        Section("Overview") {
-          LabeledContent("Users", value: "\(Int(stats.totalUsers.value))")
-          LabeledContent("Posts", value: "\(Int(stats.totalPosts.value))")
-          LabeledContent("Pending reports", value: "\(Int(stats.pendingReports.value))")
-          LabeledContent("Flagged posts", value: "\(Int(stats.flaggedPosts.value))")
+        VStack(alignment: .leading, spacing: 14) {
+          Text("Overview").font(.headline)
+          HStack {
+            metric("Users", stats.totalUsers)
+            metric("Posts", stats.totalPosts)
+            metric("Reports", stats.pendingReports)
+            metric("Flagged", stats.flaggedPosts)
+          }
         }
       }
       Picker("Reports", selection: $filter) {
@@ -291,13 +300,13 @@ private struct ReportCase: View {
           ForEach(["dismissed", "sustained"], id: \.self) { status in
             TaskButton(title: status == "dismissed" ? "Dismiss report" : "Uphold and mark sensitive") {
               try await API.change("admin/reports/\(report.id)", ["status": status], method: "PATCH")
-              resolution = status; updated()
+              resolution = status
             }
           }
         }
         Button("Delete post", role: .destructive) { deleting = true }
       }
-    }.listStyle(.plain).navigationTitle("Report details")
+    }.listStyle(.plain).navigationTitle("Report details").onDisappear { if resolution != nil { updated() } }
       .confirmationDialog("Delete this reported discovery?", isPresented: $deleting) {
         Button("Delete discovery", role: .destructive) {
           Task {

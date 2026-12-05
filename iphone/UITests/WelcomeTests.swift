@@ -308,10 +308,10 @@ final class WelcomeTests: XCTestCase {
     app.buttons["Temporary"].tap()
     let mode = app.switches["Challenge Mode"]
     if !mode.isHittable { app.swipeUp() }
-    mode.tap()
+    mode.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
     app.buttons["Text"].tap()
     XCTAssertFalse(app.buttons["Share"].isEnabled)
-    let caption = app.textViews.firstMatch
+    let caption = app.descendants(matching: .any)["composer.caption"].firstMatch
     if !caption.isHittable { app.swipeDown() }
     caption.tap()
     caption.typeText("Two pipes")
@@ -343,7 +343,7 @@ final class WelcomeTests: XCTestCase {
     invitation.tap()
     app.buttons["Write your answer"].tap()
     XCTAssertFalse(app.staticTexts["Sleepy eyes in the tree."].exists)
-    let field = app.textViews.firstMatch
+    let field = app.descendants(matching: .any)["challenge.answer"].firstMatch
     field.tap()
     field.typeText("A face")
     let submit = app.buttons["Submit answer"]
@@ -354,9 +354,48 @@ final class WelcomeTests: XCTestCase {
     let entries = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Other interpretations")).firstMatch
     if !entries.isHittable { app.swipeUp() }
     entries.tap()
-    app.buttons.containing(.staticText, identifier: "A sleepy tree.").firstMatch.tap()
+    app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "A sleepy tree.")).firstMatch.tap()
     XCTAssertTrue(app.staticTexts["A sleepy tree."].waitForExistence(timeout: 5))
     capture("Challenge - full entry")
+  }
+
+  func testProfilePrivateUploadAndModerationResolution() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    let routes: [String: Any] = [
+      "GET /api/feed/explore": ["posts": [], "hasMore": false],
+      "GET /api/notifications/count": ["count": 0],
+      "GET /api/user/me": ["username": "reviewer", "postsCount": 0, "followersCount": 0, "followingCount": 0, "points": 7, "isAdmin": true],
+      "GET /api/user/reviewer/posts": ["posts": [], "hasMore": false],
+      "GET /api/upload/status": [["key": "private-photo", "status": "rejected", "createdAt": "2026-12-03T10:14:00Z"]],
+      "GET /api/admin/stats": ["totalUsers": 8, "totalPosts": 6, "pendingReports": 1, "flaggedPosts": 0],
+      "GET /api/admin/reports": ["reports": [["id": 7, "postId": 1, "reason": "spam", "status": "pending", "reporter": ["username": "reader"]]], "hasMore": false],
+      "PATCH /api/admin/reports/7": ["success": true]
+    ]
+    app.launchEnvironment["EIDOLA_UI_RESPONSES"] = String(decoding: try JSONSerialization.data(withJSONObject: routes), as: UTF8.self)
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "home"
+    app.launch()
+    app.buttons["Profile"].tap()
+    let uploads = app.buttons["account.uploads"]
+    XCTAssertTrue(uploads.waitForExistence(timeout: 10))
+    capture("Profile - owner")
+    uploads.tap()
+    let rejected = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Upload rejected")).firstMatch
+    XCTAssertTrue(rejected.waitForExistence(timeout: 8))
+    rejected.tap()
+    XCTAssertTrue(app.staticTexts["This upload did not pass content review. Only you can see this status."].exists)
+    XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "discovery.photo.")).firstMatch.exists)
+    capture("Uploads - rejected")
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    app.buttons["Settings"].tap()
+    app.buttons["Moderation"].tap()
+    let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Spam")).firstMatch
+    XCTAssertTrue(entry.waitForExistence(timeout: 8))
+    entry.tap()
+    capture("Moderation - report")
+    app.buttons["Dismiss report"].tap()
+    XCTAssertTrue(app.staticTexts["Report dismissed"].waitForExistence(timeout: 8))
   }
 
   func testZSignInAndLoadOwnProfile() throws {

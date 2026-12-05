@@ -1,3 +1,4 @@
+import AVFoundation
 import ClerkKit
 import MapKit
 import PencilKit
@@ -25,6 +26,7 @@ private struct Draft: Codable {
 struct Composer: View {
   var chainID: Int? = nil
   var checkIn: Place? = nil
+  var startsAsChallenge = false
   let published: (Int) -> Void
   @Environment(\.dismiss) private var dismiss
   @Environment(Clerk.self) private var clerk
@@ -36,17 +38,38 @@ struct Composer: View {
   @State private var drawing = PKDrawing()
   @State private var selection: PhotosPickerItem?
   @State private var camera = false
+  @State private var openingLibrary = false
   private enum Step { case upload, position, draw, details }
   @State private var step: Step = .upload
   @State private var locating = false
   @State private var savedDraft = false
   @State private var pickingTags = false
+  private enum Choice: String, Identifiable { case duration, difficulty; var id: Self { self } }
+  @State private var choice: Choice?
+  @State private var publishingError: ServiceError?
+  @State private var cameraUnavailable = false
   @State private var leaving = false
   @State private var error: String?
   @State private var uploaded: URL?
   @State private var submitting = false
   @State private var availableTags = [Tag]()
   @State private var customTag = ""
+
+  private func requestCamera() async {
+    guard UIImagePickerController.isSourceTypeAvailable(.camera) else { cameraUnavailable = true; return }
+    let granted: Bool
+    switch AVCaptureDevice.authorizationStatus(for: .video) {
+    case .authorized: granted = true
+    case .notDetermined: granted = await AVCaptureDevice.requestAccess(for: .video)
+    default: granted = false
+    }
+    if granted { camera = true } else { cameraUnavailable = true }
+  }
+  private func attemptPublish() async {
+    do { try await publish() }
+    catch let issue as ServiceError { publishingError = issue }
+    catch { publishingError = ServiceError(message: error.localizedDescription) }
+  }
 
   var draftURL: URL {
     URL.applicationSupportDirectory.appending(
@@ -158,7 +181,7 @@ struct Composer: View {
             if let chainID { chainContext(chainID) }
             else {
               Image("TreeStudy").resizable().scaledToFill().frame(maxWidth: .infinity)
-                .aspectRatio(1.15, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 6))
+                .aspectRatio(1.15, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
             }
             Text(chainID == nil ? "What did you spot?" : "Revisit this spot").font(.custom("DMSans-Bold", size: 23, relativeTo: .title2))
             Text(chainID == nil ? "Start with the photo. You can draw your interpretation next." : "Add your view of this spot to the chain.").font(.subheadline)
@@ -167,8 +190,7 @@ struct Composer: View {
         }.safeAreaInset(edge: .bottom) {
           VStack(spacing: 8) {
             Button {
-              if UIImagePickerController.isSourceTypeAvailable(.camera) { camera = true }
-              else { error = "The camera is unavailable on this device. Choose a photo from your library." }
+              Task { await requestCamera() }
             } label: { Label("Take a photo", systemImage: "camera") }
               .buttonStyle(SolidAction()).accessibilityLabel("Camera")
             PhotosPicker(selection: $selection, matching: .images) {
@@ -209,6 +231,7 @@ struct Composer: View {
             }
             Text("What do you see?").font(.headline)
             TextField("I see a face in this cloud…", text: $draft.caption, axis: .vertical)
+              .accessibilityIdentifier("composer.caption")
               .lineLimit(3...5).padding(10).background(
                 Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
             if chainID == nil { details }
@@ -254,7 +277,7 @@ struct Composer: View {
       ToolbarItem(placement: .topBarTrailing) {
         if step == .draw { Button("Next") { step = .details } }
         if step == .details {
-          TaskButton(title: chainID == nil ? "Share" : "Join") { try await publish() }
+          TaskButton(title: chainID == nil ? "Share" : "Join") { await attemptPublish() }
             .disabled(invalidAnswer)
         }
       }
@@ -272,14 +295,51 @@ struct Composer: View {
         dismiss()
       }
     }
+    .sheet(isPresented: $cameraUnavailable) {
+      VStack(spacing: 16) {
+        Label("Camera unavailable", systemImage: "camera.fill").font(.headline)
+        Text("Choose a photo from your library or enable camera access in Settings.").font(.subheadline)
+        Button("Choose from Photos") { cameraUnavailable = false; openingLibrary = true }.buttonStyle(SolidAction())
+      }.padding().presentationDetents([.medium])
+    }
+    .photosPicker(isPresented: $openingLibrary, selection: $selection, matching: .images)
+    .sheet(isPresented: Binding(get: { publishingError != nil }, set: { if !$0 { publishingError = nil } })) {
+      NavigationStack {
+        VStack(alignment: .leading, spacing: 16) {
+          Text(publishingError?.status == 422 ? "Upload rejected" : "Couldn’t publish").font(.headline)
+          Text(publishingError?.message ?? "").font(.subheadline)
+          NavigationLink("View upload status") { UploadStatusScreen() }
+          if publishingError?.status != 422 {
+            Button("Try again") { publishingError = nil; Task { await attemptPublish() } }.buttonStyle(SolidAction())
+          }
+          Button("Back to draft") { publishingError = nil }
+        }.padding().navigationTitle("Upload status").navigationBarTitleDisplayMode(.inline)
+      }.presentationDetents([.medium, .large])
+    }
     .fullScreenCover(isPresented: $camera) {
       CameraPicker { pick($0) }
         .ignoresSafeArea()
         .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
     }
+    .sheet(item: $choice) { option in
+      NavigationStack {
+        List {
+          if option == .duration {
+            ForEach([1, 6, 24, 72, 168], id: \.self) { hours in
+              choiceRow(durationLabel(hours), selected: draft.hours == hours) { draft.hours = hours }
+            }
+          } else {
+            ForEach(["easy", "medium", "hard"], id: \.self) { difficulty in
+              choiceRow(difficulty.capitalized, selected: draft.difficulty == difficulty) { draft.difficulty = difficulty }
+            }
+          }
+        }.listStyle(.plain).navigationTitle(option == .duration ? "Expires in" : "Difficulty").navigationBarTitleDisplayMode(.inline)
+      }.presentationDetents([.medium]).presentationDragIndicator(.visible)
+    }
     .sheet(isPresented: $locating) { LocationPicker(place: $draft.place, address: $draft.address) }
     .task {
+      if startsAsChallenge { draft.type = "challenge" }
       savedDraft = FileManager.default.fileExists(atPath: draftURL.path)
       availableTags = (try? await API.fetch("user/tags/all")) ?? []
     }
@@ -295,6 +355,18 @@ struct Composer: View {
     }.errorAlert($error)
   }
 
+  private func durationLabel(_ hours: Int) -> String {
+    switch hours {
+    case 1: return "1 hour"
+    case 72: return "3 days"
+    case 168: return "1 week"
+    default: return "\(hours) hours"
+    }
+  }
+  private func choiceRow(_ title: String, selected: Bool, apply: @escaping () -> Void) -> some View {
+    Button { apply(); choice = nil } label: { HStack { Text(title); Spacer(); Image(systemName: selected ? "checkmark.circle.fill" : "circle") } }
+      .accessibilityAddTraits(selected ? .isSelected : [])
+  }
   private func chainContext(_ id: Int) -> some View {
     Resource(load: { try await API.fetch("posts/\(id)") }) { (post: Post) in
       HStack {
@@ -327,9 +399,7 @@ struct Composer: View {
       Button(draft.place == nil ? "Add location" : "Edit location") { locating = true }
       if !draft.address.isEmpty { Text(draft.address) }
     case "temporary":
-      Picker("Expires in", selection: $draft.hours) {
-        ForEach([1, 6, 24, 72, 168], id: \.self) { Text("\($0) hours").tag($0) }
-      }
+      Button { choice = .duration } label: { LabeledContent("Expires in", value: durationLabel(draft.hours)).frame(minHeight: 44) }
     default: EmptyView()
     }
     if draft.type != "challenge" {
@@ -343,9 +413,7 @@ struct Composer: View {
         Text("Drawing").tag("draw")
         Text("Text").tag("text")
       }.pickerStyle(.segmented)
-      Picker("Difficulty", selection: $draft.difficulty) {
-        ForEach(["easy", "medium", "hard"], id: \.self) { Text($0.capitalized).tag($0) }
-      }
+      Button { choice = .difficulty } label: { LabeledContent("Difficulty", value: draft.difficulty.capitalized).frame(minHeight: 44) }
     }
     Button { pickingTags = true } label: {
       ActionLine(title: "Tags", detail: draft.tags.map { "#" + $0 }.joined(separator: "  "), icon: "number")

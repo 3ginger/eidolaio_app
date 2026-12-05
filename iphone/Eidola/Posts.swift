@@ -3,6 +3,7 @@ import SwiftUI
 struct FeedCard: View {
   let post: Post
   var expanded = false
+  var openPhoto: (() -> Void)?
   var removed: () -> Void = {}
   private enum Panel: String, Identifiable {
     case actions, comments, challenge, chain
@@ -30,6 +31,15 @@ struct FeedCard: View {
       VStack(alignment: .leading, spacing: 0) {
         header
         Photo(url: current.imageUrl, drawing: canReveal && tracing ? current.userDrawing : nil, sensitive: current.isNsfw == true)
+          .simultaneousGesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
+            switch gesture {
+            case .first:
+              guard current.isLiked != true else { return }
+              Task { do { try await act("like") } catch { self.error = error.localizedDescription } }
+            case .second:
+              if current.isNsfw != true { openPhoto?() }
+            }
+          })
           .overlay(alignment: .bottomTrailing) {
             if canReveal, current.userDrawing?.dataUrl != nil {
               Button { tracing.toggle() } label: {
@@ -38,10 +48,6 @@ struct FeedCard: View {
               }.accessibilityLabel(tracing ? "Show original" : "Show drawing").padding(9)
             }
           }
-          .simultaneousGesture(TapGesture(count: 2).onEnded {
-            guard current.isLiked != true else { return }
-            Task { do { try await act("like") } catch { self.error = error.localizedDescription } }
-          })
         VStack(alignment: .leading, spacing: 6) {
           HStack(spacing: 18) {
             TaskButton(title: "\(current.likesCount ?? 0)", icon: current.isLiked == true ? "heart.fill" : "heart") {
@@ -88,7 +94,7 @@ struct FeedCard: View {
         NavigationStack {
           switch shown {
           case .actions:
-            DiscoveryActions(post: current, updated: { Task { try? await refresh() } }) {
+            DiscoveryActions(post: current, expand: { expandPanel = .large }, updated: { Task { try? await refresh() } }) {
               panel = nil
               deleted = true
               removed()
@@ -158,7 +164,7 @@ struct PostScreen: View {
   @Environment(\.dismiss) private var dismiss
   var body: some View {
     Resource(key: "\(id)-\(revision)", unavailableTitle: "Discovery unavailable", load: { try await API.fetch("posts/\(id)") }) { (post: Post) in
-      ScrollView { FeedCard(post: post, expanded: true) { dismiss() }.id(revision) }
+      ScrollView { FeedCard(post: post, expanded: true, removed: { dismiss() }).id(revision) }
         .refreshable { revision += 1 }.navigationTitle("Discovery").navigationBarTitleDisplayMode(.inline)
     }
   }
@@ -166,6 +172,7 @@ struct PostScreen: View {
 
 private struct DiscoveryActions: View {
   let post: Post
+  let expand: () -> Void
   let updated: () -> Void
   let removed: () -> Void
   @State private var confirm = false
@@ -173,12 +180,12 @@ private struct DiscoveryActions: View {
   var body: some View {
     List {
       NavigationLink {
-        AuthenticityScreen(id: post.id, updated: updated)
+        AuthenticityScreen(id: post.id, updated: updated).onAppear(perform: expand)
       } label: { Label("Authenticity", systemImage: "viewfinder") }
       if post.isOwner == true, post.isBusted != true, (post.realCount ?? 0) + (post.susCount ?? 0) > 0 {
         Confession(path: "posts/\(post.id)", done: updated)
       }
-      NavigationLink { ReportScreen(id: post.id) } label: { Label("Report discovery", systemImage: "flag").frame(minHeight: 44) }
+      NavigationLink { ReportScreen(id: post.id).onAppear(perform: expand) } label: { Label("Report discovery", systemImage: "flag").frame(minHeight: 44) }
       if post.isOwner == true {
         Button("Delete discovery", role: .destructive) { confirm = true }
       }

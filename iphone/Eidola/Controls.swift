@@ -17,13 +17,9 @@ struct TaskButton: View {
         do { try await action() } catch { failure = error.localizedDescription }
       }
     } label: {
-      if busy {
-        ProgressView()
-      } else if let icon {
-        Label(title, systemImage: icon)
-      } else {
-        Text(title)
-      }
+      Group {
+        if let icon { Label(title, systemImage: icon) } else { Text(title) }
+      }.opacity(busy ? 0 : 1).overlay { if busy { ProgressView().accessibilityHidden(true) } }
     }
     .disabled(busy)
     .errorAlert($failure)
@@ -93,11 +89,14 @@ struct PagedRows<Item: Decodable & Identifiable, Row: View>: View where Item.ID 
   var refreshID = 0
   var gridColumns: Int?
   var emptyTitle = "No discoveries yet"
+  var emptyButton = ""
+  var onEmpty: (() -> Void)?
   var accepts: (Item) -> Bool = { _ in true }
   @ViewBuilder let row: (Item) -> Row
   @State private var items: [Item] = []
   @State private var page = 0
   @State private var more = false
+  @State private var loaded = false
   @State private var busy = false
   @State private var error: String?
   @State private var requestID = UUID()
@@ -120,6 +119,7 @@ struct PagedRows<Item: Decodable & Identifiable, Row: View>: View where Item.ID 
       items = previous + result.items.filter { ids.insert($0.id).inserted }
       page = next
       more = result.hasMore
+      loaded = true
     } catch  where requestID == id && !Task.isCancelled {
       self.error = error.localizedDescription
     } catch {}
@@ -137,13 +137,17 @@ struct PagedRows<Item: Decodable & Identifiable, Row: View>: View where Item.ID 
       } else {
         ForEach(items.filter(accepts)) { item in row(item) }
       }
-      if busy {
+      if busy || (!loaded && error == nil) {
         ProgressView()
       } else if let error {
         Text(error)
         Button("Try again") { Task { await fetch(reset: page == 0) } }
       } else {
-        if items.filter(accepts).isEmpty { ContentUnavailableView(emptyTitle, systemImage: "rectangle.stack") }
+        if items.filter(accepts).isEmpty {
+          ContentUnavailableView {
+            Label(emptyTitle, systemImage: "rectangle.stack")
+          } actions: { if let onEmpty { Button(emptyButton, action: onEmpty) } }
+        }
         if more { Button("Load more") { Task { await fetch(reset: false) } } }
       }
     }

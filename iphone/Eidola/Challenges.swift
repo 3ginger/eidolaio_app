@@ -3,13 +3,15 @@ import SwiftUI
 
 struct ChallengesScreen: View {
   @State private var filter = "all"
+  @State private var creating = false
+  @State private var published: Int?
   @State private var revision = 0
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
         SectionTabs(titles: ["All", "Drawing", "Text"], values: ["all", "draw", "text"], selection: $filter)
         PagedRows(path: "challenges", query: filter == "all" ? [:] : ["type": filter],
-                  refreshID: revision, gridColumns: 2, emptyTitle: "No challenges yet") { (post: Post) in
+                  refreshID: revision, gridColumns: 2, emptyTitle: "No challenges yet", emptyButton: "Create a challenge", onEmpty: { creating = true }) { (post: Post) in
           NavigationLink { PostScreen(id: post.id) } label: {
             VStack(alignment: .leading, spacing: 5) {
               DiscoveryThumbnail(post: post, ratio: 0.90).clipShape(RoundedRectangle(cornerRadius: 6))
@@ -22,6 +24,11 @@ struct ChallengesScreen: View {
         }
       }.padding(.horizontal, 14)
     }.navigationTitle("Challenges").navigationBarTitleDisplayMode(.inline).refreshable { revision += 1 }
+      .toolbar { Button { creating = true } label: { Label("New challenge", systemImage: "plus") } }
+      .fullScreenCover(isPresented: $creating) {
+        NavigationStack { Composer(startsAsChallenge: true) { id in creating = false; published = id; revision += 1 } }
+      }
+      .navigationDestination(item: $published) { PostScreen(id: $0) }
   }
 }
 
@@ -77,7 +84,7 @@ struct ChallengeDetail: View {
               Photo(url: post.imageUrl)
               VStack(alignment: .leading, spacing: 12) {
                 Text("What do you see?").font(.headline)
-                TextField("Your interpretation", text: $text, axis: .vertical).lineLimit(3...6).textFieldStyle(.roundedBorder)
+                TextField("Your interpretation", text: $text, axis: .vertical).accessibilityIdentifier("challenge.answer").lineLimit(3...6).textFieldStyle(.roundedBorder)
                 TaskButton(title: practicing ? "View original" : "Submit answer") {
                   try await submit(["textGuess": text])
                 }.buttonStyle(SolidAction()).disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -107,11 +114,14 @@ struct ChallengeDetail: View {
 
   private var rankingLink: some View {
     NavigationLink {
-      Resource(load: { try await API.fetch("\(path)/leaderboard") }) { (result: Results) in
+      Resource(load: { try await API.fetch(completed ? "\(path)/submissions" : "\(path)/leaderboard") }) { (result: Results) in
         List {
           if result.submissions.isEmpty { ContentUnavailableView("No entries yet", systemImage: "flag") }
           ForEach(result.submissions) { entry in
-            NavigationLink { ProfileScreen(username: entry.user.username) } label: { EntryRank(entry: entry) }
+            NavigationLink {
+              if completed { InterpretationViewer(url: post.imageUrl, drawing: entry.drawingData, caption: entry.textGuess, title: "@\(entry.user.username) · #\(entry.rank)") }
+              else { ProfileScreen(username: entry.user.username) }
+            } label: { EntryRank(entry: entry) }
           }
         }.listStyle(.plain)
       }.navigationTitle("Leaderboard")

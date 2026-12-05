@@ -176,7 +176,7 @@ struct Home: View {
             NavigationStack(path: $path) {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        PagedRows(path: feedPath, refreshID: revision) { (post: Post) in FeedCard(post: post) }
+                        PagedRows(path: feedPath, refreshID: revision, emptyButton: "Create a discovery", onEmpty: { compose = true }) { (post: Post) in FeedCard(post: post, openPhoto: { path.append(post.id) }) }
                     }
                 }.background(Color(.systemBackground)).navigationTitle("Eidola").navigationBarTitleDisplayMode(.inline)
                     .refreshable { revision += 1 }
