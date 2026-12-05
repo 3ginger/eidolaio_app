@@ -49,10 +49,12 @@ extension View {
 
 struct Resource<Value, Content: View>: View {
   var key = ""
+  var unavailableTitle = "Unavailable"
   let load: () async throws -> Value
   @ViewBuilder let content: (Value) -> Content
   @State private var value: Value?
   @State private var error: String?
+  @State private var missing = false
   @State private var retry = 0
 
   var body: some View {
@@ -61,11 +63,11 @@ struct Resource<Value, Content: View>: View {
         content(value)
       } else if let error {
         ContentUnavailableView {
-          Label("Couldn’t load", systemImage: "wifi.exclamationmark")
+          Label(missing ? unavailableTitle : "Couldn’t load", systemImage: missing ? "rectangle.slash" : "wifi.exclamationmark")
         } description: {
           Text(error)
         } actions: {
-          Button("Try again") { retry += 1 }
+          if !missing { Button("Try again") { retry += 1 } }
         }
       } else {
         ProgressView()
@@ -77,6 +79,7 @@ struct Resource<Value, Content: View>: View {
         try Task.checkCancellation()
         value = response
       } catch  where !Task.isCancelled {
+        missing = (error as? ServiceError)?.status == 404
         self.error = error.localizedDescription
         value = nil
       } catch {}
@@ -89,6 +92,7 @@ struct PagedRows<Item: Decodable & Identifiable, Row: View>: View where Item.ID 
   var query: [String: String] = [:]
   var refreshID = 0
   var gridColumns: Int?
+  var emptyTitle = "No discoveries yet"
   var accepts: (Item) -> Bool = { _ in true }
   @ViewBuilder let row: (Item) -> Row
   @State private var items: [Item] = []
@@ -139,7 +143,7 @@ struct PagedRows<Item: Decodable & Identifiable, Row: View>: View where Item.ID 
         Text(error)
         Button("Try again") { Task { await fetch(reset: page == 0) } }
       } else {
-        if items.filter(accepts).isEmpty { Text("Nothing here yet.").foregroundStyle(.secondary) }
+        if items.filter(accepts).isEmpty { ContentUnavailableView(emptyTitle, systemImage: "rectangle.stack") }
         if more { Button("Load more") { Task { await fetch(reset: false) } } }
       }
     }
@@ -156,6 +160,7 @@ struct Photo: View {
   var drawing: Drawing?
   var sensitive = false
   @State private var reveal = false
+  @State private var requestVersion = 0
 
   var body: some View {
     Color(.secondarySystemBackground).aspectRatio(1, contentMode: .fit)
@@ -205,10 +210,10 @@ struct Photo: View {
     AsyncImage(url: url) { phase in
       switch phase {
       case .success(let image): fitted(image)
-      case .failure: Label("Photo unavailable", systemImage: "photo")
+      case .failure: VStack { Label("Photo unavailable", systemImage: "photo"); Button("Retry") { requestVersion += 1 } }
       default: PhotoPlaceholder().accessibilityIdentifier("discovery.photo.loading.\(self.url.lastPathComponent)")
       }
-    }
+    }.id(requestVersion)
   }
 }
 
@@ -217,7 +222,7 @@ struct PhotoPlaceholder: View {
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
-    let base = colorScheme == .dark ? Color(white: 0.17) : Color(red: 0.84, green: 0.81, blue: 0.78)
+    let base = colorScheme == .dark ? Color(white: 0.17) : Color(white: 0.86)
     Rectangle().fill(base).overlay {
       let glow = LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
       if reduceMotion { glow }
@@ -251,17 +256,51 @@ struct DiscoveryThumbnail: View {
   }
 }
 
-// Paper and ink adapt together so photographic pages retain contrast in dark mode.
-extension Color {
-  static let journalPaper = Color(UIColor { traits in
-    traits.userInterfaceStyle == .dark
-      ? UIColor(red: 0.09, green: 0.10, blue: 0.09, alpha: 1)
-      : UIColor(red: 0.98, green: 0.96, blue: 0.92, alpha: 1)
-  })
-  static let journalInk = Color(UIColor { traits in
-    traits.userInterfaceStyle == .dark
-      ? UIColor(red: 0.97, green: 0.95, blue: 0.90, alpha: 1)
-      : UIColor(red: 0.12, green: 0.14, blue: 0.12, alpha: 1)
-  })
-  static let journalForest = Color(red: 0.12, green: 0.25, blue: 0.22)
+struct SolidAction: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline)).frame(maxWidth: .infinity, minHeight: 46)
+      .foregroundStyle(Color(.systemBackground))
+      .background(Color.primary, in: RoundedRectangle(cornerRadius: 9))
+      .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+  }
+}
+
+struct ActionLine: View {
+  let title: String
+  var detail: String?
+  let icon: String
+  var body: some View {
+    HStack(spacing: 12) {
+      Image(systemName: icon).frame(width: 34, height: 34)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title).font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline))
+        if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+      }
+      Spacer()
+      Image(systemName: "arrow.up.right").font(.caption)
+    }.frame(minHeight: 48).contentShape(Rectangle())
+  }
+}
+
+struct SectionTabs<Value: Hashable>: View {
+  let titles: [String]
+  let values: [Value]
+  @Binding var selection: Value
+  var body: some View {
+    HStack(spacing: 18) {
+      ForEach(values.indices, id: \.self) { index in
+        let value = values[index]
+        let title = titles[index]
+        Button { selection = value } label: {
+          Text(title).font(.subheadline.weight(selection == value ? .bold : .regular))
+            .foregroundStyle(selection == value ? Color.primary : .secondary)
+            .frame(minHeight: 44)
+            .overlay(alignment: .bottom) { if selection == value { Rectangle().fill(.primary).frame(height: 2) } }
+        }.buttonStyle(.plain).accessibilityAddTraits(selection == value ? .isSelected : [])
+      }
+      Spacer(minLength: 0)
+    }.overlay(alignment: .bottom) { Divider() }
+  }
 }

@@ -2,295 +2,219 @@ import SwiftUI
 
 struct FeedCard: View {
   let post: Post
-  @State private var annotated = false
-  @State private var refreshed: Post?
-  @State private var failure: String?
-  private var current: Post { refreshed ?? post }
-  private func refresh() async throws { refreshed = try await API.fetch("posts/\(post.id)") }
-  private func act(_ verb: String) async throws {
-    try await API.change("posts/\(post.id)/\(verb)")
-    try await refresh()
+  var expanded = false
+  var removed: () -> Void = {}
+  private enum Panel: String, Identifiable {
+    case actions, comments, challenge, chain
+    var id: Self { self }
   }
+  @State private var panel: Panel?
+  @State private var tracing = false
+  @State private var expandPanel: PresentationDetent = .medium
+  @State private var refreshed: Post?
+  @State private var deleted = false
+  @State private var refreshAfterChallenge = false
+  @State private var error: String?
+  private func present(_ target: Panel) {
+    expandPanel = target == .actions || (target == .challenge && current.hasSubmitted != true) ? .medium : .large
+    panel = target
+  }
+  private var current: Post { refreshed ?? post }
+  private var canReveal: Bool { current.isChallenge != true || current.hasSubmitted == true || current.isOwner == true }
+  private var endpoint: String { "posts/\(post.id)" }
+  private func refresh() async throws { refreshed = try await API.fetch(endpoint) }
+  private func act(_ verb: String) async throws { try await API.change("\(endpoint)/\(verb)"); try await refresh() }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      HStack {
-        if let author = post.author {
-          NavigationLink {
-            ProfileScreen(username: author)
-          } label: {
-            HStack {
-              if let avatar = post.user?.avatarUrl {
-                AsyncImage(url: avatar) { image in
-                  image.resizable().scaledToFill()
-                } placeholder: {
-                  Color.secondary.opacity(0.1)
-                }
-                .frame(width: 34, height: 34).clipShape(Circle())
-              } else {
-                Text(String(author.prefix(1)).uppercased()).font(.system(.headline, design: .serif)).foregroundStyle(.white)
-                  .frame(width: 34, height: 34).background(Color.journalForest, in: Circle())
-              }
-              VStack(alignment: .leading) {
-                Text(post.user?.displayName?.nonEmpty ?? author).font(.subheadline.weight(.semibold)).lineLimit(1)
-                if let address = post.address {
-                  Label(address, systemImage: "mappin").font(.caption).foregroundStyle(.secondary)
-                }
-              }
+    if !deleted {
+      VStack(alignment: .leading, spacing: 0) {
+        header
+        Photo(url: current.imageUrl, drawing: canReveal && tracing ? current.userDrawing : nil, sensitive: current.isNsfw == true)
+          .overlay(alignment: .bottomTrailing) {
+            if canReveal, current.userDrawing?.dataUrl != nil {
+              Button { tracing.toggle() } label: {
+                Label(tracing ? "Original" : "Drawing", systemImage: "square.2.layers.3d")
+                  .font(.caption.bold()).padding(9).foregroundStyle(.white).background(.black.opacity(0.74), in: Capsule())
+              }.accessibilityLabel(tracing ? "Show original" : "Show drawing").padding(9)
             }
           }
-        }
-        Spacer()
-        if post.isChallenge == true {
-          Label("Challenge", systemImage: "trophy").font(.caption.weight(.semibold))
-            .foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 5)
-            .background(Color.journalForest, in: Capsule())
-        }
-        if let end = post.expiresAt { Label(displayDate(end), systemImage: "clock").font(.caption) }
-      }.padding(.horizontal, 14).padding(.vertical, 10)
-      Photo(
-        url: post.imageUrl, drawing: annotated ? post.userDrawing : nil,
-        sensitive: post.isNsfw == true
-      )
-      .frame(maxWidth: .infinity).overlay(alignment: .bottomTrailing) {
-        if post.userDrawing?.dataUrl != nil && post.isChallenge != true {
-          Button {
-            annotated.toggle()
-          } label: {
-            Image(systemName: annotated ? "photo" : "pencil.tip").padding(10).background(
-              .regularMaterial, in: Circle())
-          }.accessibilityLabel(annotated ? "Show original" : "Show drawing").padding(10)
+          .simultaneousGesture(TapGesture(count: 2).onEnded {
+            guard current.isLiked != true else { return }
+            Task { do { try await act("like") } catch { self.error = error.localizedDescription } }
+          })
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(spacing: 18) {
+            TaskButton(title: "\(current.likesCount ?? 0)", icon: current.isLiked == true ? "heart.fill" : "heart") {
+              try await act("like")
+            }.accessibilityLabel("Likes: \(current.likesCount ?? 0)")
+            if expanded {
+              NavigationLink { CommentsScreen(id: post.id) { Task { try? await refresh() } } } label: { commentLabel }
+                .accessibilityLabel("Comments (\(current.commentsCount ?? 0))")
+            } else {
+              Button { present(.comments) } label: { commentLabel }.accessibilityLabel("Comments: \(current.commentsCount ?? 0)")
+            }
+            Spacer()
+            ShareLink(item: URL(string: "https://eidola.io/post/\(post.id)")!) {
+              Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+            }.accessibilityLabel("Share discovery")
+          }.labelStyle(ReactionLabel())
+          if expanded { metadata } else {
+            NavigationLink { PostScreen(id: post.id) } label: {
+              Text(current.title ?? (canReveal ? current.userCaption : nil) ?? current.address ?? "View discovery")
+                .font(.subheadline).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading).contentShape(Rectangle())
+            }
+          }
+          if current.type == "persistent" && (expanded || current.isChallenge != true) {
+            Divider()
+            Button { present(.chain) } label: { ActionLine(title: "Photo chain", detail: expanded ? current.address : nil, icon: "link") }
+          }
+          if current.isChallenge == true {
+            Divider()
+            Button { present(.challenge) } label: {
+              ActionLine(title: current.hasSubmitted == true ? "View interpretations" : "Try the challenge",
+                         detail: current.challengeType == "text" ? "Write what you see" : "Draw what you see", icon: "flag")
+            }.accessibilityLabel("Challenge · \(current.challengeDifficulty ?? "")")
+          }
+          if expanded {
+            Divider()
+            Button { present(.actions) } label: { ActionLine(title: "Discovery actions", detail: "Authenticity and reporting", icon: "ellipsis") }
+          }
+        }.padding(.horizontal, 18).padding(.bottom, 12)
+        Divider()
+      }.buttonStyle(.plain).sheet(item: $panel, onDismiss: {
+        expandPanel = .medium
+        if refreshAfterChallenge { refreshAfterChallenge = false; Task { try? await refresh() } }
+      }) { shown in
+        NavigationStack {
+          switch shown {
+          case .actions:
+            DiscoveryActions(post: current, updated: { Task { try? await refresh() } }) {
+              panel = nil
+              deleted = true
+              removed()
+            }
+          case .comments: CommentsScreen(id: post.id) { Task { try? await refresh() } }
+          case .chain: ChainPreview(id: current.chainParentId ?? post.id)
+          case .challenge: ChallengePreview(post: current, expand: { expandPanel = .large }, updated: { refreshAfterChallenge = true })
+          }
+        }.presentationDetents(shown == .challenge && current.hasSubmitted != true || shown == .actions ? [.medium, .large] : [.large], selection: $expandPanel)
+          .presentationDragIndicator(.visible)
+      }.errorAlert($error)
+    }
+  }
+
+  private var commentLabel: some View { Label("\(current.commentsCount ?? 0)", systemImage: "bubble.right") }
+
+  @ViewBuilder private var metadata: some View {
+    if let title = current.title { Text(title).font(.headline) }
+    if canReveal, let caption = current.userCaption { Text(caption).font(.body) }
+    if let tags = current.tags, !tags.isEmpty { Text(tags.map { "#\($0)" }.joined(separator: "  ")).font(.footnote).foregroundStyle(.secondary) }
+    if let address = current.address { Label(address, systemImage: "mappin").font(.footnote).foregroundStyle(.secondary) }
+  }
+
+  private var header: some View {
+    HStack(spacing: 10) {
+      if let author = current.author {
+        NavigationLink { ProfileScreen(username: author) } label: {
+          HStack(spacing: 10) {
+            PersonAvatar(name: author, url: current.user?.avatarUrl)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(current.user?.displayName ?? author).font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline)).lineLimit(1)
+              if let address = current.address { Text(address).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+          }
         }
       }
-      .simultaneousGesture(
-        TapGesture(count: 2).onEnded {
-          guard current.isLiked != true else { return }
-          Task { do { try await act("like") } catch { failure = error.localizedDescription } }
-        })
-      VStack(alignment: .leading, spacing: 5) {
-        HStack(spacing: 16) {
-          TaskButton(title: "\(current.likesCount ?? 0)", icon: current.isLiked == true ? "heart.fill" : "heart") {
-            try await act("like")
-          }.foregroundStyle(current.isLiked == true ? Color.red : .primary)
-            .accessibilityLabel("Likes: \(current.likesCount ?? 0)")
-          NavigationLink {
-            CommentsScreen(id: post.id) { Task { try? await refresh() } }
-          } label: {
-            Label("\(current.commentsCount ?? 0)", systemImage: "bubble.right")
-          }.accessibilityLabel("Comments: \(current.commentsCount ?? 0)")
-          if post.type == "persistent" {
-            NavigationLink {
-              ChainScreen(id: current.chainParentId ?? post.id)
-            } label: {
-              Label("\(current.checkinsCount ?? 0)", systemImage: "mappin.and.ellipse")
-            }.foregroundStyle(.teal).accessibilityLabel("Photo chain")
-          }
-          if post.isChallenge == true {
-            NavigationLink {
-              ChallengeDetail(post: current) { Task { try? await refresh() } }
-            } label: {
-              Label("\(current.submissionsCount ?? 0)", systemImage: "trophy")
-            }.foregroundStyle(.purple).accessibilityLabel("Open challenge")
-          }
-          Spacer(minLength: 0)
-          ShareLink(item: URL(string: "https://eidola.io/post/\(post.id)")!) {
-            Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
-          }.accessibilityLabel("Share discovery")
-        }.labelStyle(FeedActionLabel())
-        if current.isBusted == true {
-          Label("Author confirmed AI use", systemImage: "sparkles").font(.subheadline)
-        } else {
-          HStack(spacing: 8) {
-            vote("Real", action: "real", icon: "checkmark.circle", color: .green, active: current.isReal == true)
-            vote("AI?", action: "sus", icon: "sparkles", color: .purple, active: current.isSus == true)
-            Spacer()
-            if let real = current.realCount, let sus = current.susCount, real + sus > 0 {
-              Text("\(real) real · \(sus) AI?").font(.caption).foregroundStyle(.secondary)
-            }
-          }
-          if current.isOwner == true && (current.realCount ?? 0) + (current.susCount ?? 0) > 0 {
-            Confession(path: "posts/\(post.id)") { Task { try? await refresh() } }
-          }
-        }
-        NavigationLink {
-          PostScreen(id: post.id)
-        } label: {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(post.title?.nonEmpty ?? (post.isChallenge == true ? "Open challenge" : "Open discovery"))
-              .font(.system(.title2, design: .serif, weight: .bold))
-            if post.isChallenge != true, let caption = post.userCaption?.nonEmpty { Text(caption).font(.subheadline) }
-          }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
-        }
-      }.padding(.horizontal, 14).padding(.bottom, 9)
-      Divider()
-    }.foregroundStyle(Color.journalInk).background(Color.journalPaper).buttonStyle(.plain).errorAlert($failure)
-  }
-
-  private func vote(_ title: String, action: String, icon: String, color: Color, active: Bool) -> some View {
-    TaskButton(title: title, icon: icon) { try await act(action) }
-      .font(.caption.bold()).foregroundStyle(active ? Color.white : .primary)
-      .padding(.horizontal, 12).padding(.vertical, 7)
-      .background(active ? color : Color(.secondarySystemBackground), in: Capsule())
-      .accessibilityAddTraits(active ? .isSelected : [])
+      Spacer()
+      if let expires = current.expiresAt { Label(displayDate(expires), systemImage: "clock").font(.caption2) }
+      Button { present(.actions) } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+        .accessibilityLabel("More discovery actions")
+    }.padding(.horizontal, 18).frame(minHeight: 55)
   }
 }
 
-private struct FeedActionLabel: LabelStyle {
+struct PersonAvatar: View {
+  let name: String
+  let url: URL?
+  var body: some View {
+    ZStack {
+      Circle().fill(Color(.secondarySystemBackground))
+      Text(String(name.prefix(1)).uppercased()).font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline))
+      if let url { AsyncImage(url: url) { if let image = $0.image { image.resizable().scaledToFill() } } }
+    }.frame(width: 34, height: 34).clipShape(Circle()).accessibilityHidden(true)
+  }
+}
+
+private struct ReactionLabel: LabelStyle {
   func makeBody(configuration: Configuration) -> some View {
-    HStack(spacing: 5) {
-      configuration.icon.font(.system(size: 20))
-      configuration.title.font(.subheadline.weight(.medium)).monospacedDigit()
-    }.frame(minHeight: 44).contentShape(Rectangle())
+    HStack(spacing: 6) { configuration.icon.font(.system(size: 20)); configuration.title.font(.subheadline).monospacedDigit() }
+      .frame(minHeight: 44).contentShape(Rectangle())
   }
-}
-
-private extension String {
-  var nonEmpty: String? { isEmpty ? nil : self }
 }
 
 struct PostScreen: View {
   let id: Int
   @State private var revision = 0
-  @State private var showDrawing = false
-  @State private var report = false
-  @State private var confirmDelete = false
-  @State private var error: String?
   @Environment(\.dismiss) private var dismiss
-  var endpoint: String { "posts/\(id)" }
-  func act(_ action: String) async throws {
-    try await API.change("\(endpoint)/\(action)")
-    revision += 1
-  }
   var body: some View {
-    Resource(key: "\(revision)", load: { try await API.fetch(endpoint) }) { (post: Post) in
-      ScrollView {
-        VStack(alignment: .leading, spacing: 0) {
-          if let author = post.author {
-            NavigationLink { ProfileScreen(username: author) } label: {
-              HStack(spacing: 10) {
-                Text(String(author.prefix(1)).uppercased()).font(.system(.headline, design: .serif))
-                  .frame(width: 34, height: 34).foregroundStyle(.white)
-                  .background(Color.journalForest, in: Circle())
-                Text(post.user?.displayName?.nonEmpty ?? "@\(author)").font(.subheadline.bold())
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-              }.frame(minHeight: 44)
-            }.buttonStyle(.plain).padding(.horizontal, 18).padding(.vertical, 5)
-          }
-          Photo(url: post.imageUrl, drawing: maySeeInterpretation(post) && showDrawing ? post.userDrawing : nil,
-                sensitive: post.isNsfw == true)
-            .overlay(alignment: .bottomTrailing) {
-              if maySeeInterpretation(post), post.userDrawing?.dataUrl != nil {
-                Button { showDrawing.toggle() } label: {
-                  Label(showDrawing ? "Show original" : "Show drawing",
-                        systemImage: showDrawing ? "photo" : "pencil.tip")
-                    .font(.caption.bold()).padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(.regularMaterial, in: Capsule())
-                }.padding(8).buttonStyle(.plain)
-              }
-            }
-          VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 20) {
-              TaskButton(title: "\(post.likesCount ?? 0)", icon: post.isLiked == true ? "heart.fill" : "heart") {
-                try await act("like")
-              }.accessibilityLabel("Likes: \(post.likesCount ?? 0)")
-              NavigationLink { CommentsScreen(id: id) { revision += 1 } } label: {
-                Label("\(post.commentsCount ?? 0)", systemImage: "bubble.right")
-              }.accessibilityLabel("Comments (\(post.commentsCount ?? 0))")
-              Spacer()
-              ShareLink(item: URL(string: "https://eidola.io/post/\(id)")!) {
-                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
-              }.accessibilityLabel("Share discovery")
-            }.labelStyle(FeedActionLabel())
-            if let title = post.title?.nonEmpty {
-              Text(title).font(.system(.title, design: .serif, weight: .bold))
-            }
-            if maySeeInterpretation(post), let caption = post.userCaption?.nonEmpty {
-              Text(caption).font(.system(.title3, design: .serif))
-            }
-            if let tags = post.tags, !tags.isEmpty {
-              Text(tags.map { "#\($0)" }.joined(separator: "  ")).font(.subheadline.weight(.semibold))
-            }
-            if let address = post.address { Label(address, systemImage: "mappin.and.ellipse").font(.subheadline) }
-            if let end = post.expiresAt { Text("Expires \(displayDate(end))").font(.caption) }
-            if post.type == "persistent" {
-              NavigationLink { ChainScreen(id: post.chainParentId ?? id) } label: {
-                Label("Location chain", systemImage: "link").font(.subheadline.bold()).frame(minHeight: 44)
-              }
-            }
-            if post.isChallenge == true { challengeLink(post) }
-            Divider()
-            authenticity(post)
-            if post.isOwner == true {
-              Button("Delete discovery", role: .destructive) { confirmDelete = true }.frame(minHeight: 44)
-            }
-          }.buttonStyle(.plain).padding(.horizontal, 18).padding(.bottom, 22)
-        }.frame(maxWidth: .infinity, alignment: .leading)
-      }.background(Color.journalPaper).foregroundStyle(Color.journalInk)
-      .safeAreaInset(edge: .bottom, spacing: 0) {
-        Button { report = true } label: {
-          Label("Report discovery", systemImage: "flag")
-            .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).foregroundStyle(.secondary)
-        .background(Color.journalPaper)
-        .overlay(alignment: .top) { Divider() }
-      }
-      .navigationTitle(post.title ?? "Discovery").navigationBarTitleDisplayMode(.inline)
-        .refreshable { revision += 1 }
+    Resource(key: "\(id)-\(revision)", unavailableTitle: "Discovery unavailable", load: { try await API.fetch("posts/\(id)") }) { (post: Post) in
+      ScrollView { FeedCard(post: post, expanded: true) { dismiss() }.id(revision) }
+        .refreshable { revision += 1 }.navigationTitle("Discovery").navigationBarTitleDisplayMode(.inline)
     }
-    .sheet(isPresented: $report) { NavigationStack { ReportScreen(id: id) } }
-    .confirmationDialog("Delete this discovery?", isPresented: $confirmDelete) {
-      Button("Delete discovery", role: .destructive) {
-        Task {
-          do {
-            try await API.change(endpoint, method: "DELETE")
-            dismiss()
-          } catch { self.error = error.localizedDescription }
-        }
+  }
+}
+
+private struct DiscoveryActions: View {
+  let post: Post
+  let updated: () -> Void
+  let removed: () -> Void
+  @State private var confirm = false
+  @State private var error: String?
+  var body: some View {
+    List {
+      NavigationLink {
+        AuthenticityScreen(id: post.id, updated: updated)
+      } label: { Label("Authenticity", systemImage: "viewfinder") }
+      if post.isOwner == true, post.isBusted != true, (post.realCount ?? 0) + (post.susCount ?? 0) > 0 {
+        Confession(path: "posts/\(post.id)", done: updated)
       }
-    }.errorAlert($error)
+      NavigationLink { ReportScreen(id: post.id) } label: { Label("Report discovery", systemImage: "flag").frame(minHeight: 44) }
+      if post.isOwner == true {
+        Button("Delete discovery", role: .destructive) { confirm = true }
+      }
+    }.listStyle(.plain).navigationTitle("Discovery actions").navigationBarTitleDisplayMode(.inline)
+      .confirmationDialog("Delete discovery?", isPresented: $confirm) {
+        Button("Delete discovery", role: .destructive) {
+          Task { do { try await API.change("posts/\(post.id)", method: "DELETE"); removed() } catch { self.error = error.localizedDescription } }
+        }
+      }.errorAlert($error)
   }
+}
 
-  private func maySeeInterpretation(_ post: Post) -> Bool {
-    post.isChallenge != true || post.hasSubmitted == true || post.isOwner == true
-  }
-
-  private func challengeLink(_ post: Post) -> some View {
-    NavigationLink { ChallengeDetail(post: post) { revision += 1 } } label: {
-      HStack(spacing: 12) {
-        Image("TabPennant").renderingMode(.template).resizable().frame(width: 28, height: 28)
-        VStack(alignment: .leading, spacing: 4) {
-          Text("Open challenge").font(.system(.title3, design: .serif, weight: .bold))
-          if let difficulty = post.challengeDifficulty { Text(difficulty.capitalized).font(.subheadline) }
+private struct AuthenticityScreen: View {
+  let id: Int
+  let updated: () -> Void
+  @State private var revision = 0
+  var body: some View {
+    Resource(key: "\(revision)", load: { try await API.fetch("posts/\(id)") }) { (post: Post) in
+      VStack(alignment: .leading, spacing: 12) {
+        if post.isBusted == true { Label("Author confirmed AI use", systemImage: "sparkles") }
+        else {
+          Text("Does this look like an observed, real-world discovery?").font(.subheadline)
+          vote("Looks real", count: post.realCount, selected: post.isReal, action: "real")
+          vote("Possibly AI", count: post.susCount, selected: post.isSus, action: "sus")
         }
         Spacer()
-        Image(systemName: "arrow.up.right")
-      }.padding(16).foregroundStyle(.white)
-        .background(Color.journalForest, in: RoundedRectangle(cornerRadius: 10))
-    }.accessibilityLabel("Challenge · \(post.challengeDifficulty ?? "")")
+      }.padding().frame(maxWidth: .infinity, alignment: .leading)
+    }.navigationTitle("Authenticity")
   }
-
-  private func authenticity(_ post: Post) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text("Authenticity").font(.system(.title3, design: .serif, weight: .bold))
-      Text("\(post.realCount ?? 0) real · \(post.susCount ?? 0) suspicious")
-        .font(.subheadline).foregroundStyle(.secondary)
-      if post.isBusted == true {
-        Label("Author confirmed AI use", systemImage: "sparkles").font(.subheadline.weight(.medium))
-      } else {
-        HStack(spacing: 12) {
-          TaskButton(title: "Real", icon: post.isReal == true ? "checkmark.circle.fill" : "checkmark.circle") {
-            try await act("real")
-          }
-          TaskButton(title: "Sus", icon: post.isSus == true ? "flag.fill" : "flag") { try await act("sus") }
-        }.buttonStyle(.bordered).controlSize(.large)
-        if post.isOwner == true && (post.susCount ?? 0) + (post.realCount ?? 0) > 0 {
-          Confession(path: endpoint) { revision += 1 }
-        }
-      }
-    }
+  private func vote(_ title: String, count: Int?, selected: Bool?, action: String) -> some View {
+    TaskButton(title: "\(title) · \(count ?? 0)", icon: selected == true ? "checkmark.circle.fill" : "circle") {
+      try await API.change("posts/\(id)/\(action)")
+      revision += 1
+      updated()
+    }.frame(minHeight: 44).accessibilityAddTraits(selected == true ? .isSelected : [])
   }
-
 }
 
 func displayDate(_ text: String) -> String {
@@ -332,23 +256,23 @@ struct CommentsScreen: View {
     VStack {
       Resource(key: "\(revision)", load: { try await API.fetch(path) }) { (comments: [Comment]) in
         List {
-          if comments.isEmpty { Text("No comments yet.") }
+          if comments.isEmpty { ContentUnavailableView("No comments yet", systemImage: "bubble.right", description: Text("Be the first to share what you see.")) }
           ForEach(comments) { comment in
-            VStack(alignment: .leading, spacing: 6) {
-              NavigationLink("@\(comment.user.username)") {
-                ProfileScreen(username: comment.user.username)
+            HStack(alignment: .top, spacing: 10) {
+              PersonAvatar(name: comment.user.username, url: comment.user.avatarUrl)
+              VStack(alignment: .leading, spacing: 4) {
+                NavigationLink("@\(comment.user.username)") { ProfileScreen(username: comment.user.username) }
+                  .font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline))
+                Text(comment.content).font(.subheadline)
               }
-              Text(comment.content)
-              TaskButton(
-                title: "\(comment.likesCount)",
-                icon: comment.isLiked == true ? "heart.fill" : "heart"
-              ) {
+              Spacer()
+              TaskButton(title: "\(comment.likesCount)", icon: comment.isLiked == true ? "heart.fill" : "heart") {
                 try await API.change("\(path)/\(comment.id)/like")
                 revision += 1
-              }
+              }.font(.caption)
             }.buttonStyle(.borderless)
           }
-        }
+        }.listStyle(.plain)
       }
       HStack {
         TextField("Add a comment", text: $text, axis: .vertical)
@@ -359,7 +283,7 @@ struct CommentsScreen: View {
           updated()
         }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       }.padding()
-    }.navigationTitle("Comments")
+    }.navigationTitle("Comments").navigationBarTitleDisplayMode(.inline)
   }
 }
 
@@ -368,18 +292,36 @@ struct ReportScreen: View {
   @State private var reason = "spam"
   @State private var details = ""
   @Environment(\.dismiss) private var dismiss
+  @State private var sent = false
   var body: some View {
-    Form {
-      Picker("Reason", selection: $reason) {
-        ForEach(["spam", "nsfw", "harassment", "copyright", "other"], id: \.self) {
-          Text($0.capitalized).tag($0)
+    Group {
+      if sent {
+        ContentUnavailableView {
+          Label("Report sent", systemImage: "checkmark.circle")
+        } description: {
+          Text("Your report is in the moderation queue.")
+        } actions: { Button("Done") { dismiss() } }
+      } else {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 12) {
+            Text("Reason").font(.caption.bold())
+            ForEach(["spam", "nsfw", "harassment", "copyright", "other"], id: \.self) { option in
+              Button { reason = option } label: {
+                HStack { Text(option == "nsfw" ? "Sensitive content" : option.capitalized); Spacer()
+                  Image(systemName: reason == option ? "checkmark.circle.fill" : "circle")
+                }.frame(minHeight: 44).contentShape(Rectangle())
+              }
+              Divider()
+            }
+            TextField("Details (optional)", text: $details, axis: .vertical).lineLimit(3...6).textFieldStyle(.roundedBorder)
+          }.padding(18)
+        }.safeAreaInset(edge: .bottom) {
+          TaskButton(title: "Send report") {
+            try await API.change("posts/\(id)/report", ["reason": reason, "description": details])
+            sent = true
+          }.buttonStyle(SolidAction()).padding()
         }
       }
-      TextField("Details (optional)", text: $details, axis: .vertical)
-      TaskButton(title: "Send report") {
-        try await API.change("posts/\(id)/report", ["reason": reason, "description": details])
-        dismiss()
-      }
-    }.navigationTitle("Report discovery")
+    }.navigationTitle("Report discovery").navigationBarTitleDisplayMode(.inline)
   }
 }

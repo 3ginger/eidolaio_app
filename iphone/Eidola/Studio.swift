@@ -35,7 +35,7 @@ private func renderer(_ size: CGSize) -> UIGraphicsImageRenderer {
   return UIGraphicsImageRenderer(size: size, format: format)
 }
 
-struct CropPlacement: Equatable {
+struct CropPlacement: Equatable, Codable {
   var zoom: CGFloat = 1
   var angle: Double = 0
   // Store translation as a fraction of the crop square on both axes.
@@ -85,7 +85,17 @@ struct CropStudio: View {
             .rotationEffect(.degrees(placement.angle) + rotation)
             .offset(x: placement.offset.width * edge + movement.width, y: placement.offset.height * edge + movement.height)
         }.frame(width: edge, height: edge).clipped().contentShape(Rectangle())
-          .overlay(Rectangle().strokeBorder(.white.opacity(0.65), lineWidth: 1))
+          .overlay {
+            Canvas { context, size in
+              var grid = Path()
+              for part in [1.0 / 3, 2.0 / 3] {
+                let x = size.width * part, y = size.height * part
+                grid.move(to: CGPoint(x: x, y: 0)); grid.addLine(to: CGPoint(x: x, y: size.height))
+                grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: size.width, y: y))
+              }
+              context.stroke(grid, with: .color(.white.opacity(0.55)), lineWidth: 0.6)
+            }.allowsHitTesting(false)
+          }
           .gesture(
             DragGesture().updating($movement) { value, state, _ in state = value.translation }
               .onEnded {
@@ -116,12 +126,12 @@ struct CropStudio: View {
           Text("\(Int(placement.zoom * 100))%")
           Text("\(Int(placement.angle))°")
         }.font(.subheadline).padding(12).frame(maxWidth: .infinity).background(
-          Color(.systemBackground))
+          Color(white: 0.085)).foregroundStyle(.white)
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
           ToolbarItem(placement: .topBarTrailing) { Button("Next", action: next) }
         }
-    }.background(Color(red: 0.035, green: 0.046, blue: 0.065))
+    }.background(Color(white: 0.085))
   }
 }
 
@@ -130,8 +140,8 @@ struct InkStudio: View {
   let photo: UIImage
   @Binding var drawing: PKDrawing
   @State private var erasing = false
-  @State private var color = Color.red
-  @State private var width = 8.0
+  @State private var color = Color.white
+  @State private var width = 6.0
   @State private var canvas = PKCanvasView()
   private var size: CGSize { Self.size(for: photo) }
 
@@ -167,7 +177,7 @@ struct InkStudio: View {
         }.frame(width: size.width, height: size.height).scaleEffect(scale)
           .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
       }.frame(maxWidth: .infinity, maxHeight: .infinity).background(
-        Color(red: 0.067, green: 0.094, blue: 0.153))
+        Color(white: 0.085))
       HStack(spacing: 2) {
         tool("Pen", "pencil.tip", selected: !erasing) { erasing = false }
         tool("Eraser", "eraser", selected: erasing) { erasing = true }
@@ -181,16 +191,16 @@ struct InkStudio: View {
         tool("Undo", "arrow.uturn.backward") { canvas.undoManager?.undo() }
         tool("Redo", "arrow.uturn.forward") { canvas.undoManager?.redo() }
       }.padding(.horizontal, 6).padding(.vertical, 6)
-        .background(Color(.systemBackground)).overlay(alignment: .top) { Divider() }
+        .foregroundStyle(.white).background(Color(white: 0.085)).overlay(alignment: .top) { Divider() }
     }
   }
 
   private func tool(_ label: String, _ icon: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       Image(systemName: icon).font(.system(size: 17, weight: .medium))
-        .foregroundStyle(selected ? Color.white : .primary)
+        .foregroundStyle(Color.white)
         .frame(width: 34, height: 34)
-        .background(selected ? Color.eidolaOrange : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 9))
+        .background(selected ? Color(white: 0.25) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
         .frame(minHeight: 44)
     }.buttonStyle(.plain).accessibilityLabel(label)
   }

@@ -5,6 +5,7 @@ import FoundationNetworking
 #endif
 
 struct ServiceError: LocalizedError {
+    var status: Int? = nil
     let message: String
     var errorDescription: String? { message }
 }
@@ -28,6 +29,9 @@ enum API {
         var request = URLRequest(url: endpoint)
         request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["EIDOLA_UI_RESPONSES"] != nil { return request }
+        #endif
         if let token = try await Clerk.shared.auth.getToken() {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         } else if method != "GET" { throw ServiceError(message: "Sign in to continue.") }
@@ -35,10 +39,19 @@ enum API {
     }
 
     private static func send<T: Decodable>(_ request: URLRequest) async throws -> T {
+        #if targetEnvironment(simulator)
+        // UI tests can exercise authenticated mutations without contacting the live service.
+        if let fixtures = ProcessInfo.processInfo.environment["EIDOLA_UI_RESPONSES"] {
+            let routes = try JSONSerialization.jsonObject(with: Data(fixtures.utf8)) as? [String: Any]
+            let key = (request.httpMethod ?? "GET") + " " + (request.url?.path ?? "")
+            guard let fixture = routes?[key] else { throw ServiceError(message: "Missing simulator fixture for " + key) }
+            return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: fixture))
+        }
+        #endif
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let detail = try? JSONDecoder().decode(Detail.self, from: data)
-            throw ServiceError(message: detail?.error ?? "Eidola could not complete the request.")
+            throw ServiceError(status: (response as? HTTPURLResponse)?.statusCode, message: detail?.error ?? "Eidola could not complete the request.")
         }
         return try JSONDecoder().decode(T.self, from: data)
     }

@@ -2,10 +2,6 @@ import ClerkKit
 import ClerkKitUI
 import SwiftUI
 
-extension Color {
-    static let eidolaOrange = Color(red: 0.82, green: 0.34, blue: 0.12)
-}
-
 @main
 struct EidolaApp: App {
     init() {
@@ -14,7 +10,7 @@ struct EidolaApp: App {
     }
     var body: some Scene {
         WindowGroup {
-            root.environment(Clerk.shared).tint(.eidolaOrange)
+            root.environment(Clerk.shared).font(.custom("DMSans-Regular", size: 16, relativeTo: .body)).tint(.primary)
         }
     }
     @ViewBuilder private var root: some View {
@@ -83,43 +79,40 @@ private struct AccountSignIn: View {
 
 private struct WelcomeScreen: View {
     let signIn: () -> Void
+    @State private var tracing = false
     var body: some View {
-        GeometryReader { frame in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack(spacing: 9) {
-                        Image("FeedLogo").resizable().scaledToFit().frame(width: 50, height: 44)
-                        Text("Eidola").font(.system(.title, design: .serif, weight: .bold))
-                    }.accessibilityElement(children: .ignore).accessibilityLabel("Eidola")
-                    Image("WelcomePrint").resizable().scaledToFit()
-                        .padding(6).background(.white)
-                        .overlay { Rectangle().strokeBorder(.black.opacity(0.15)) }
-                        .rotationEffect(.degrees(-2))
-                        .accessibilityLabel("Two sockets and a curved cable form a smiling face.")
-                        .padding(.vertical, 8)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Welcome to Eidola")
-                            .font(.system(.largeTitle, design: .serif, weight: .bold))
-                        Text("Share the faces and patterns you see in everyday objects.")
-                            .font(.title3)
-                    }
-                    Spacer(minLength: 0)
-                    Button(action: signIn) {
-                        HStack {
-                            Text("Sign In")
-                            Spacer()
-                            Image(systemName: "arrow.right")
-                        }
-                        .font(.headline).padding(.horizontal, 22).frame(minHeight: 54)
-                        .background(Color.journalForest, in: Capsule()).foregroundStyle(.white)
-                    }.buttonStyle(.plain).accessibilityIdentifier("welcome.signIn")
-                    Text("By continuing, you agree to our Terms of Service and Privacy Policy")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }.foregroundStyle(Color.journalInk)
-                    .padding(24).frame(maxWidth: 560, minHeight: frame.size.height)
-                    .frame(maxWidth: .infinity)
-            }
-        }.background(Color.journalPaper.ignoresSafeArea())
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                BrandSignature().padding(.vertical, 10)
+                Image("TreeStudy").resizable().aspectRatio(1, contentMode: .fit)
+                    .overlay { if tracing { Image("TreeTracing").resizable().accessibilityHidden(true) } }
+                    .overlay(alignment: .bottomTrailing) {
+                        Button { tracing.toggle() } label: {
+                            Label(tracing ? "View original" : "Reveal tracing", systemImage: "square.2.layers.3d")
+                                .font(.caption.bold()).padding(10).foregroundStyle(.white)
+                                .background(.black.opacity(0.74), in: Capsule())
+                        }.padding(10)
+                    }.clipShape(RoundedRectangle(cornerRadius: 6))
+                Text("What do you see?").font(.custom("DMSans-Bold", size: 23, relativeTo: .title2))
+                Text("Find the face. Trace what caught your eye. Share the original for someone else to discover.")
+                    .font(.subheadline)
+            }.padding(.horizontal, 18)
+        }.safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                Button("Continue to Eidola", action: signIn).buttonStyle(SolidAction())
+                    .accessibilityIdentifier("welcome.signIn")
+                Text("Terms of Service · Privacy Policy").font(.caption).foregroundStyle(.secondary)
+            }.padding(18)
+        }
+    }
+}
+
+private struct BrandSignature: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Image("EidolaMark").renderingMode(.template).resizable().frame(width: 29, height: 23)
+            Text("eidola").font(.custom("DMSans-Bold", size: 26, relativeTo: .title2)).tracking(-1.7)
+        }.accessibilityElement(children: .ignore).accessibilityLabel("Eidola")
     }
 }
 
@@ -145,14 +138,14 @@ struct Home: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack(spacing: 0) {
-                tabButton(0, "Feed", "TabJournal")
-                tabButton(1, "Explore", "TabAtlas")
-                tabButton(4, "Create", "TabCapture")
-                tabButton(2, "Challenges", "TabPennant")
-                tabButton(3, "Profile", "TabPortrait")
+                tabButton(0, "Feed", "rectangle.stack")
+                tabButton(1, "Explore", "map")
+                tabButton(4, "Create", "plus")
+                tabButton(2, "Challenges", "flag")
+                tabButton(3, "Profile", "person")
             }
             .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(Color.journalPaper.ignoresSafeArea(edges: .bottom))
+            .background(Color(.systemBackground).ignoresSafeArea(edges: .bottom))
             .overlay(alignment: .top) { Divider() }
         }
         .fullScreenCover(isPresented: $compose) {
@@ -185,26 +178,19 @@ struct Home: View {
                     LazyVStack(spacing: 0) {
                         PagedRows(path: feedPath, refreshID: revision) { (post: Post) in FeedCard(post: post) }
                     }
-                }.background(Color.journalPaper).navigationTitle("Eidola").navigationBarTitleDisplayMode(.inline)
+                }.background(Color(.systemBackground)).navigationTitle("Eidola").navigationBarTitleDisplayMode(.inline)
                     .refreshable { revision += 1 }
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            HStack(spacing: 4) {
-                                Image("FeedLogo").resizable().scaledToFit().frame(width: 34, height: 32)
-                                Text("Eidola").font(.system(.title3, design: .serif, weight: .bold))
-                            }.accessibilityElement(children: .combine)
-                        }
-                        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            NavigationLink {
-                                NotificationsScreen()
-                            } label: {
-                                Label(
-                                    "Notifications (\(unread) unread)",
-                                    systemImage: unread > 0 ? "bell.badge.fill" : "bell")
-                            }
-                        }
-                    }.navigationDestination(for: Int.self) { PostScreen(id: $0) }
+                    .toolbar(.hidden, for: .navigationBar)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        HStack {
+                            BrandSignature()
+                            Spacer()
+                            NavigationLink { NotificationsScreen() } label: {
+                                Image(systemName: unread > 0 ? "bell.badge" : "bell").frame(width: 44, height: 44)
+                            }.accessibilityLabel("Notifications (\(unread) unread)")
+                        }.padding(.horizontal, 18).background(Color(.systemBackground))
+                    }
+                    .navigationDestination(for: Int.self) { PostScreen(id: $0) }
             }
         }
     }
@@ -215,16 +201,16 @@ struct Home: View {
             else { visited.insert(tab); selected = tab }
         } label: {
             VStack(spacing: 3) {
-                Image(icon).renderingMode(.template).resizable().scaledToFit()
-                    .frame(width: 24, height: 24)
-                    .frame(width: 44, height: 31)
-                    .foregroundStyle(tab == 4 ? Color.white : Color.journalInk)
+                Image(systemName: icon).resizable().scaledToFit()
+                    .frame(width: tab == 4 ? 15 : 21, height: tab == 4 ? 15 : 21)
+                    .frame(width: 38, height: 28)
+                    .foregroundStyle(tab == 4 ? Color(.systemBackground) : (selected == tab ? .primary : .secondary))
                     .background {
-                        if tab == 4 { Capsule().fill(Color.journalForest) }
-                        else if selected == tab { Capsule().fill(Color.eidolaOrange.opacity(0.22)) }
+                        if tab == 4 { RoundedRectangle(cornerRadius: 8).fill(Color.primary) }
+
                     }
                 Text(label).font(.caption2.weight(selected == tab ? .bold : .medium))
-                    .foregroundStyle(Color.journalInk)
+                    .foregroundStyle(Color.primary)
             }.frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(label)
             .accessibilityAddTraits(selected == tab ? .isSelected : [])

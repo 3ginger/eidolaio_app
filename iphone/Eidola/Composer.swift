@@ -17,6 +17,8 @@ private struct Draft: Codable {
   var place: Place?
   var address = ""
   var image: Data?
+  var original: Data?
+  var placement: CropPlacement?
   var strokes: Data?
 }
 
@@ -37,6 +39,8 @@ struct Composer: View {
   private enum Step { case upload, position, draw, details }
   @State private var step: Step = .upload
   @State private var locating = false
+  @State private var savedDraft = false
+  @State private var pickingTags = false
   @State private var leaving = false
   @State private var error: String?
   @State private var uploaded: URL?
@@ -61,14 +65,17 @@ struct Composer: View {
     draft = saved
     if saved.image != nil { step = .details }
     photo = saved.image.flatMap { UIImage(data: $0) }
-    source = photo
-    placement = CropPlacement()
+    source = saved.original.flatMap { UIImage(data: $0) } ?? photo
+    placement = saved.placement ?? CropPlacement()
     appliedPlacement = placement
+    if photo == nil && source != nil { step = .position }
     if let ink = saved.strokes { drawing = (try? PKDrawing(data: ink)) ?? PKDrawing() }
   }
   func save() throws {
-    draft.image = photo?.jpegData(compressionQuality: 0.9)
-    draft.strokes = drawing.dataRepresentation()
+    draft.original = source?.jpegData(compressionQuality: 0.9)
+    draft.placement = placement
+    draft.image = (source.flatMap { appliedPlacement != placement ? placement.render($0) : photo })?.jpegData(compressionQuality: 0.9)
+    draft.strokes = appliedPlacement == placement ? drawing.dataRepresentation() : nil
     try FileManager.default.createDirectory(
       at: draftURL.deletingLastPathComponent(), withIntermediateDirectories: true)
     try JSONEncoder().encode(draft).write(
@@ -129,9 +136,13 @@ struct Composer: View {
   }
 
   private var isChallenge: Bool { draft.type == "challenge" || draft.challengeEnabled == true }
+  private var invalidAnswer: Bool {
+    chainID == nil && isChallenge && (draft.challenge == "draw" ? drawing.strokes.isEmpty : draft.caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+  }
+  private var editingPhoto: Bool { step == .draw || step == .position }
   private var title: String {
     switch step {
-    case .upload: return ""
+    case .upload: return chainID == nil ? "New discovery" : "Join chain"
     case .position: return "Position your image"
     case .draw: return "Draw what you see"
     case .details: return chainID == nil ? "Post Details" : "Join Chain"
@@ -142,34 +153,31 @@ struct Composer: View {
     Group {
       switch step {
       case .upload:
-        VStack(spacing: 16) {
-          if let chainID { chainContext(chainID) }
-          Text(chainID == nil ? "What did you spot?" : "Add your photo").font(.system(.largeTitle, design: .serif, weight: .bold))
-          Text(
-            chainID == nil
-              ? "Take a photo or upload an image of a pareidolia you’ve discovered"
-              : "Take a photo at this location to join the chain"
-          )
-          .multilineTextAlignment(.center).foregroundStyle(.secondary)
-          HStack(spacing: 16) {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 16) {
+            if let chainID { chainContext(chainID) }
+            else {
+              Image("TreeStudy").resizable().scaledToFill().frame(maxWidth: .infinity)
+                .aspectRatio(1.15, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            Text(chainID == nil ? "What did you spot?" : "Revisit this spot").font(.custom("DMSans-Bold", size: 23, relativeTo: .title2))
+            Text(chainID == nil ? "Start with the photo. You can draw your interpretation next." : "Add your view of this spot to the chain.").font(.subheadline)
+            if savedDraft { Button { restore() } label: { ActionLine(title: "Continue editing", detail: "Saved draft", icon: "square.and.pencil") } }
+          }.padding(18)
+        }.safeAreaInset(edge: .bottom) {
+          VStack(spacing: 8) {
             Button {
-              if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                camera = true
-              } else {
-                error = "The camera is unavailable on this device."
-              }
-            } label: {
-              sourceTile("Camera", icon: "camera")
-                .foregroundStyle(.white)
-                .background(Color.journalForest).clipShape(RoundedRectangle(cornerRadius: 16))
-            }
+              if UIImagePickerController.isSourceTypeAvailable(.camera) { camera = true }
+              else { error = "The camera is unavailable on this device. Choose a photo from your library." }
+            } label: { Label("Take a photo", systemImage: "camera") }
+              .buttonStyle(SolidAction()).accessibilityLabel("Camera")
             PhotosPicker(selection: $selection, matching: .images) {
-              sourceTile("Gallery", icon: "square.and.arrow.up")
-                .foregroundStyle(Color.journalInk).background(Color.journalInk.opacity(0.09)).clipShape(
-                  RoundedRectangle(cornerRadius: 16))
-            }
-          }.buttonStyle(.plain).padding(.top, 10)
-        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.journalPaper)
+              Label("Choose from Photos", systemImage: "photo.on.rectangle").font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline))
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.secondary.opacity(0.4)) }
+            }.accessibilityLabel("Gallery")
+          }.padding(18)
+        }
       case .position:
         if let source {
           CropStudio(photo: source, placement: $placement) {
@@ -192,21 +200,34 @@ struct Composer: View {
           VStack(alignment: .leading, spacing: 18) {
             if let chainID { chainContext(chainID) }
             if let photo {
-              PhotoPreview(photo: photo, drawing: drawing).aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+              Button { step = .draw } label: {
+                HStack {
+                  PhotoPreview(photo: photo, drawing: drawing).frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 5))
+                  Text("Edit drawing").font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline))
+                }
+              }
             }
             Text("What do you see?").font(.headline)
             TextField("I see a face in this cloud…", text: $draft.caption, axis: .vertical)
               .lineLimit(3...5).padding(10).background(
                 Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
             if chainID == nil { details }
+            Button("Close draft") { leaving = true }.font(.subheadline)
+            if invalidAnswer { Text(draft.challenge == "draw" ? "Add a tracing to share this challenge." : "Add your interpretation to share this challenge.").font(.footnote) }
           }.padding()
         }
       }
     }
     .disabled(submitting)
+    .overlay {
+      if submitting {
+        VStack(spacing: 12) { ProgressView(); Text("Checking your discovery").font(.headline) }
+          .padding(22).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+      }
+    }
     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-    .toolbarBackground(Color(.systemBackground), for: .navigationBar)
+    .toolbarColorScheme(editingPhoto ? .dark : nil, for: .navigationBar)
+    .toolbarBackground(editingPhoto ? Color(white: 0.085) : Color(.systemBackground), for: .navigationBar)
     .toolbarBackground(.visible, for: .navigationBar)
     .toolbar {
       ToolbarItemGroup(placement: .topBarLeading) {
@@ -234,12 +255,7 @@ struct Composer: View {
         if step == .draw { Button("Next") { step = .details } }
         if step == .details {
           TaskButton(title: chainID == nil ? "Share" : "Join") { try await publish() }
-            .disabled(
-              isChallenge
-                && (draft.challenge == "draw"
-                  ? drawing.strokes.isEmpty
-                  : draft.caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            )
+            .disabled(invalidAnswer)
         }
       }
     }
@@ -264,7 +280,7 @@ struct Composer: View {
     }
     .sheet(isPresented: $locating) { LocationPicker(place: $draft.place, address: $draft.address) }
     .task {
-      restore()
+      savedDraft = FileManager.default.fileExists(atPath: draftURL.path)
       availableTags = (try? await API.fetch("user/tags/all")) ?? []
     }
     .task(id: selection) {
@@ -279,12 +295,6 @@ struct Composer: View {
     }.errorAlert($error)
   }
 
-  private func sourceTile(_ title: String, icon: String) -> some View {
-    VStack(spacing: 8) {
-      Image(systemName: icon).font(.title)
-      Text(title).font(.headline)
-    }.frame(width: 108, height: 108).contentShape(Rectangle())
-  }
   private func chainContext(_ id: Int) -> some View {
     Resource(load: { try await API.fetch("posts/\(id)") }) { (post: Post) in
       HStack {
@@ -307,25 +317,10 @@ struct Composer: View {
   @ViewBuilder private var details: some View {
     Text("Title (optional)").font(.headline)
     TextField("Give your discovery a name", text: $draft.title).textFieldStyle(.roundedBorder)
-    Text("Post Type").font(.headline)
-    HStack(spacing: 8) {
-      ForEach(["persistent", "temporary", "challenge"], id: \.self) { type in
-        Button {
-          draft.type = type
-        } label: {
-          VStack(spacing: 6) {
-            Image(
-              systemName: type == "persistent" ? "mappin" : type == "temporary" ? "clock" : "trophy"
-            )
-            Text(type.capitalized).font(.caption)
-          }.frame(maxWidth: .infinity).padding(.vertical, 12)
-            .foregroundStyle(draft.type == type ? Color.white : .primary)
-            .background(
-              draft.type == type ? Color.teal : Color(.secondarySystemBackground),
-              in: RoundedRectangle(cornerRadius: 10))
-        }.buttonStyle(.plain)
-      }
-    }
+    Text("Discovery type").font(.headline)
+    Picker("Discovery type", selection: $draft.type) {
+      ForEach(["persistent", "temporary", "challenge"], id: \.self) { Text($0.capitalized).tag($0) }
+    }.pickerStyle(.segmented)
     .onChange(of: draft.type) { _, _ in draft.challengeEnabled = false }
     switch draft.type {
     case "persistent":
@@ -347,22 +342,27 @@ struct Composer: View {
       Picker("Answer with", selection: $draft.challenge) {
         Text("Drawing").tag("draw")
         Text("Text").tag("text")
-      }
+      }.pickerStyle(.segmented)
       Picker("Difficulty", selection: $draft.difficulty) {
         ForEach(["easy", "medium", "hard"], id: \.self) { Text($0.capitalized).tag($0) }
       }
     }
-    Section("Tags") {
-      Menu("Choose tag") { ForEach(availableTags) { tag in Button(tag.name) { addTag(tag.name) } } }
-      HStack {
-        TextField("New tag", text: $customTag)
-        Button("Add") {
-          addTag(customTag)
-          customTag = ""
-        }
-      }
-      ForEach(draft.tags, id: \.self) { tag in
-        Button("#\(tag)   ×") { draft.tags.removeAll { $0 == tag } }
+    Button { pickingTags = true } label: {
+      ActionLine(title: "Tags", detail: draft.tags.map { "#" + $0 }.joined(separator: "  "), icon: "number")
+    }.sheet(isPresented: $pickingTags) {
+      NavigationStack {
+        List {
+          HStack {
+            TextField("New tag", text: $customTag)
+            Button("Add") { addTag(customTag); customTag = "" }
+          }
+          ForEach(Array(Set(availableTags.map(\.name) + draft.tags)).sorted(), id: \.self) { tag in
+            Button {
+              if draft.tags.contains(tag) { draft.tags.removeAll { $0 == tag } } else { addTag(tag) }
+            } label: { HStack { Text("#" + tag); Spacer(); if draft.tags.contains(tag) { Image(systemName: "checkmark") } } }
+          }
+        }.listStyle(.plain).navigationTitle("Tags")
+          .toolbar { Button("Done") { pickingTags = false } }
       }
     }
     Toggle("Sensitive content", isOn: $draft.sensitive)

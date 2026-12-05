@@ -8,7 +8,7 @@ struct ProfileScreen: View {
   var body: some View {
     Resource(
       key: "\(username ?? "me")-\(revision)",
-      load: {
+      unavailableTitle: "Profile unavailable", load: {
         try await API.fetch("user/\(username ?? "me")")
       }
     ) { (user: Profile) in
@@ -26,19 +26,16 @@ struct ProfileScreen: View {
                 Text(String(user.username.prefix(1)).uppercased()).font(.largeTitle.bold())
                   .foregroundStyle(.white)
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
-                  .background(Color.journalForest)
+                  .background(Color(white: 0.12))
               }
-            }.frame(width: 76, height: 76).clipShape(Circle()).shadow(radius: 2)
+            }.frame(width: 68, height: 68).clipShape(Circle())
             Spacer()
             if username == nil {
-              NavigationLink {
-                SettingsScreen(profile: user) { revision += 1 }
-              } label: {
-                Image(systemName: "gearshape").padding(10).background(.thinMaterial, in: Circle())
-              }.accessibilityLabel("Settings")
+              NavigationLink("Edit profile") { EditProfile(profile: user) { revision += 1 } }
+                .font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline)).buttonStyle(.bordered)
             }
           }
-          Text(user.displayName ?? user.username).font(.system(.title, design: .serif, weight: .bold))
+          Text(user.displayName ?? user.username).font(.system(.title2, weight: .bold))
           Text("@\(user.username)").foregroundStyle(.secondary)
           if let bio = user.bio { Text(bio) }
           HStack {
@@ -48,8 +45,9 @@ struct ProfileScreen: View {
             stat("Points", user.points)
           }
           if username == nil {
-            NavigationLink("Upload status") { UploadStatusScreen() }
-            if user.isAdmin == true { NavigationLink("Moderation") { AdminScreen() } }
+            Divider()
+            NavigationLink { UploadStatusScreen() } label: { ActionLine(title: "Upload status", icon: "icloud.and.arrow.up") }
+
           } else {
             Resource(load: { try await API.fetch("user/me") }) { (me: Profile) in
               if me.username != user.username {
@@ -62,13 +60,11 @@ struct ProfileScreen: View {
           }
         }.padding()
         VStack {
-          Picker("Discoveries", selection: $tab) {
-            ForEach(["Posts", "Challenges", "Check-ins"], id: \.self) { Text($0).tag($0) }
-          }.pickerStyle(.segmented)
+          SectionTabs(titles: ["Posts", "Challenges", "Check-ins"], values: ["Posts", "Challenges", "Check-ins"], selection: $tab).padding(.horizontal)
           PagedRows(
-            path: "user/\(user.username)/posts", refreshID: revision, gridColumns: 3,
+            path: "user/\(user.username)/posts", refreshID: revision, gridColumns: 3, emptyTitle: "No \(tab.lowercased()) yet",
             accepts: { (post: Post) in
-              tab == "Posts" || post.type == (tab == "Challenges" ? "challenge" : "persistent")
+              tab == "Posts" || (tab == "Challenges" ? post.isChallenge == true || post.type == "challenge" : post.type == "persistent")
             }
           ) { (post: Post) in
             NavigationLink {
@@ -79,7 +75,8 @@ struct ProfileScreen: View {
             }
           }
         }
-      }.background(Color.journalPaper).navigationTitle("Profile").refreshable { revision += 1 }
+      }.background(Color(.systemBackground)).navigationTitle(username == nil ? "Profile" : "Photographer").navigationBarTitleDisplayMode(.inline)
+        .toolbar { if username == nil { NavigationLink { SettingsScreen(profile: user) { revision += 1 } } label: { Label("Settings", systemImage: "slider.horizontal.3") } } }.refreshable { revision += 1 }
     }
   }
   private func stat(_ label: String, _ count: Int) -> some View {
@@ -92,7 +89,7 @@ struct ProfileScreen: View {
 
 }
 
-private struct UploadStatusScreen: View {
+struct UploadStatusScreen: View {
   private struct Upload: Decodable, Identifiable {
     let key, status, createdAt: String
     var id: String { key }
@@ -102,22 +99,28 @@ private struct UploadStatusScreen: View {
     Resource(key: String(revision), load: { try await API.fetch("upload/status") }) {
       (uploads: [Upload]) in
       List {
-        if uploads.isEmpty { Text("No pending or rejected uploads.") }
+        if uploads.isEmpty { ContentUnavailableView("All caught up", systemImage: "checkmark", description: Text("No pending or rejected uploads.")) }
         ForEach(uploads) { upload in
-          VStack(alignment: .leading, spacing: 4) {
-            Label(
-              upload.status == "rejected" ? "Rejected" : "Checking photo",
-              systemImage: upload.status == "rejected" ? "nosign" : "clock")
-            Text(displayDate(upload.createdAt)).font(.caption).foregroundStyle(.secondary)
-            if upload.status == "pending" {
-              TaskButton(title: "Check again") {
-                try await API.change("upload/\(upload.key)/retry")
-                revision += 1
+          NavigationLink {
+            VStack(spacing: 16) {
+              Image(systemName: upload.status == "pending" ? "clock" : "nosign").font(.title)
+              Text(upload.status == "pending" ? "Checking photo" : "Upload rejected").font(.custom("DMSans-Bold", size: 23, relativeTo: .title2))
+              Text(upload.status == "pending" ? "The discovery is private until the review finishes." : "This upload did not pass content review. Only you can see this status.").font(.subheadline)
+              if upload.status == "pending" {
+                TaskButton(title: "Check again") {
+                  try await API.change("upload/\(upload.key)/retry")
+                  revision += 1
+                }
               }
+            }.padding().multilineTextAlignment(.center)
+          } label: {
+            VStack(alignment: .leading, spacing: 4) {
+              Label(upload.status == "pending" ? "Checking photo" : "Upload rejected", systemImage: upload.status == "pending" ? "clock" : "nosign")
+              Text(displayDate(upload.createdAt)).font(.caption).foregroundStyle(.secondary)
             }
           }
         }
-      }.refreshable { revision += 1 }
+      }.listStyle(.plain).refreshable { revision += 1 }
     }.navigationTitle("Upload status")
   }
 }
@@ -125,69 +128,84 @@ private struct UploadStatusScreen: View {
 struct SettingsScreen: View {
   let profile: Profile
   let updated: () -> Void
-  @State private var username: String
-  @State private var displayName: String
-  @State private var bio: String
-  @State private var interests: Set<String>
-  @State private var status = ""
   @Environment(Clerk.self) private var clerk
-
-  init(profile: Profile, updated: @escaping () -> Void) {
-    self.profile = profile
-    self.updated = updated
-    _username = State(initialValue: profile.username)
-    _displayName = State(initialValue: profile.displayName ?? "")
-    _bio = State(initialValue: profile.bio ?? "")
-    _interests = State(initialValue: Set(profile.interests ?? []))
-  }
-
   var body: some View {
     List {
       NavigationLink {
-        Form {
-          TextField("Username", text: $username).textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-          TextField("Display name", text: $displayName)
-          TextField("Bio", text: $bio, axis: .vertical)
-          TaskButton(title: "Save profile") {
-            try await API.change(
-              "user/me", ["username": username, "displayName": displayName, "bio": bio],
-              method: "PATCH")
-            updated()
-            status = "Profile saved."
-          }.disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          if status == "Profile saved." { Text(status) }
-        }.navigationTitle("Edit Profile")
+        EditProfile(profile: profile, updated: updated)
       } label: {
         Label("Edit Profile", systemImage: "person")
       }
       NavigationLink {
-        Form {
-          Resource(load: { try await API.fetch("user/tags/all") }) { (tags: [Tag]) in
-            ForEach(tags) { tag in
-              Toggle(
-                tag.name,
-                isOn: Binding(
-                  get: { interests.contains(tag.name) },
-                  set: { enabled in
-                    if enabled { interests.insert(tag.name) } else { interests.remove(tag.name) }
-                  }))
-            }
-          }
-          TaskButton(title: "Save interests") {
-            try await API.change(
-              "user/me/interests", ["interests": interests.sorted()], method: "PUT")
-            updated()
-            status = "Interests saved."
-          }
-          if status == "Interests saved." { Text(status) }
-        }.navigationTitle("Interests")
+        EditInterests(profile: profile, updated: updated)
       } label: {
         Label("Interests", systemImage: "tag")
       }
+      NavigationLink { UploadStatusScreen() } label: { Label("Upload status", systemImage: "icloud.and.arrow.up") }
+      if profile.isAdmin == true {
+        NavigationLink { AdminScreen() } label: { Label("Moderation", systemImage: "shield") }
+      }
       TaskButton(title: "Sign out", icon: "rectangle.portrait.and.arrow.right", role: .destructive)
       { try await clerk.auth.signOut() }
-    }.navigationTitle("Settings")
+    }.listStyle(.plain).navigationTitle("Settings")
+  }
+}
+
+private struct EditProfile: View {
+  let profile: Profile
+  let updated: () -> Void
+  @State private var username: String
+  @State private var displayName: String
+  @State private var bio: String
+  @Environment(\.dismiss) private var dismiss
+  init(profile: Profile, updated: @escaping () -> Void) {
+    self.profile = profile; self.updated = updated
+    _username = State(initialValue: profile.username)
+    _displayName = State(initialValue: profile.displayName ?? "")
+    _bio = State(initialValue: profile.bio ?? "")
+  }
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 10) {
+        PersonAvatar(name: profile.username, url: profile.avatarUrl)
+        Text("Username").font(.caption.bold())
+        TextField("Username", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled()
+        Text("Display name").font(.caption.bold())
+        TextField("Display name", text: $displayName)
+        Text("Bio").font(.caption.bold())
+        TextField("Bio", text: $bio, axis: .vertical).lineLimit(3...6)
+      }.textFieldStyle(.roundedBorder).padding()
+    }.navigationTitle("Edit profile").toolbar {
+      TaskButton(title: "Save") {
+        try await API.change("user/me", ["username": username, "displayName": displayName, "bio": bio], method: "PATCH")
+        updated(); dismiss()
+      }.disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+  }
+}
+
+private struct EditInterests: View {
+  let updated: () -> Void
+  @State private var selected: Set<String>
+  @Environment(\.dismiss) private var dismiss
+  init(profile: Profile, updated: @escaping () -> Void) {
+    self.updated = updated
+    _selected = State(initialValue: Set(profile.interests ?? []))
+  }
+  var body: some View {
+    Resource(load: { try await API.fetch("user/tags/all") }) { (tags: [Tag]) in
+      List(tags) { tag in
+        Button {
+          if selected.contains(tag.name) { selected.remove(tag.name) } else { selected.insert(tag.name) }
+        } label: { HStack { Text(tag.name); Spacer(); Image(systemName: selected.contains(tag.name) ? "checkmark.circle.fill" : "circle") } }
+          .accessibilityAddTraits(selected.contains(tag.name) ? .isSelected : [])
+      }.listStyle(.plain)
+    }.navigationTitle("Interests").toolbar {
+      TaskButton(title: "Save") {
+        try await API.change("user/me/interests", ["interests": selected.sorted()], method: "PUT")
+        updated(); dismiss()
+      }
+    }
   }
 }
 
@@ -199,7 +217,7 @@ struct NotificationsScreen: View {
         try await API.change("notifications/read-all")
         revision += 1
       }
-      PagedRows(path: "notifications", refreshID: revision) { (notice: Notice) in
+      PagedRows(path: "notifications", refreshID: revision, emptyTitle: "No notifications yet") { (notice: Notice) in
         VStack(alignment: .leading, spacing: 6) {
           if let actor = notice.actor {
             NavigationLink("@\(actor.username)") { ProfileScreen(username: actor.username) }
@@ -214,15 +232,13 @@ struct NotificationsScreen: View {
           }
         }.buttonStyle(.borderless)
       }
-    }.navigationTitle("Notifications").refreshable { revision += 1 }
+    }.listStyle(.plain).navigationTitle("Activity").refreshable { revision += 1 }
   }
 }
 
 struct AdminScreen: View {
   @State private var filter = "pending"
   @State private var revision = 0
-  @State private var deletion: Int?
-  @State private var error: String?
   var body: some View {
     List {
       Resource(key: "\(revision)", load: { try await API.fetch("admin/stats") }) { (stats: Stats) in
@@ -239,40 +255,54 @@ struct AdminScreen: View {
       }.pickerStyle(.segmented)
       PagedRows(
         path: "admin/reports", query: filter == "all" ? [:] : ["status": filter],
-        refreshID: revision
+        refreshID: revision, emptyTitle: "No reports found"
       ) {
         (report: Report) in
-        VStack(alignment: .leading, spacing: 8) {
-          Text("\(report.reason.capitalized) · \(report.status)").font(.headline)
-          Text("Reported by @\(report.reporter.username)")
-          if let description = report.description { Text(description) }
-          NavigationLink("View reported post") { PostScreen(id: report.postId) }
-          if report.status == "pending" {
-            ForEach(["dismissed", "sustained"], id: \.self) { status in
-              TaskButton(
-                title: status == "dismissed" ? "Dismiss report" : "Uphold and mark sensitive"
-              ) {
-                try await API.change(
-                  "admin/reports/\(report.id)", ["status": status], method: "PATCH")
-                revision += 1
-              }
+        NavigationLink {
+          ReportCase(report: report) { revision += 1 }
+        } label: {
+          VStack(alignment: .leading) {
+            Text(report.reason.capitalized).font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline))
+            Text(report.status.capitalized + " · @" + report.reporter.username).font(.caption).foregroundStyle(.secondary)
+          }
+        }
+      }
+    }.listStyle(.plain).navigationTitle("Moderation").navigationBarTitleDisplayMode(.inline)
+  }
+}
+
+private struct ReportCase: View {
+  let report: Report
+  let updated: () -> Void
+  @State private var resolution: String?
+  @State private var deleting = false
+  @State private var error: String?
+  @Environment(\.dismiss) private var dismiss
+  var body: some View {
+    List {
+      if let resolution {
+        Label(resolution == "sustained" ? "Report upheld" : "Report dismissed", systemImage: "checkmark.circle")
+      } else {
+        Text(report.reason.capitalized).font(.headline)
+        Text("Reported by @\(report.reporter.username)")
+        if let description = report.description { Text(description) }
+        NavigationLink("View reported post") { PostScreen(id: report.postId) }
+        if report.status == "pending" {
+          ForEach(["dismissed", "sustained"], id: \.self) { status in
+            TaskButton(title: status == "dismissed" ? "Dismiss report" : "Uphold and mark sensitive") {
+              try await API.change("admin/reports/\(report.id)", ["status": status], method: "PATCH")
+              resolution = status; updated()
             }
           }
-          Button("Delete post", role: .destructive) { deletion = report.postId }
-        }.buttonStyle(.borderless)
+        }
+        Button("Delete post", role: .destructive) { deleting = true }
       }
-    }.navigationTitle("Moderation")
-      .confirmationDialog(
-        "Delete this reported discovery?",
-        isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
-        presenting: deletion
-      ) { id in
+    }.listStyle(.plain).navigationTitle("Report details")
+      .confirmationDialog("Delete this reported discovery?", isPresented: $deleting) {
         Button("Delete discovery", role: .destructive) {
           Task {
-            do {
-              try await API.change("admin/posts/\(id)", method: "DELETE")
-              revision += 1
-            } catch { self.error = error.localizedDescription }
+            do { try await API.change("admin/posts/\(report.postId)", method: "DELETE"); updated(); dismiss() }
+            catch { self.error = error.localizedDescription }
           }
         }
       }.errorAlert($error)

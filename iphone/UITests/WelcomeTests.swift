@@ -9,8 +9,12 @@ final class WelcomeTests: XCTestCase {
     app.launch()
     let signIn = app.buttons["welcome.signIn"]
     XCTAssertTrue(signIn.waitForExistence(timeout: 60))
-    XCTAssertTrue(app.staticTexts["Welcome to Eidola"].exists)
+    XCTAssertTrue(app.staticTexts["What do you see?"].exists)
     capture("Welcome")
+    app.buttons["Reveal tracing"].tap()
+    XCTAssertTrue(app.buttons["View original"].exists)
+    capture("Welcome - tracing")
+    app.buttons["View original"].tap()
     let method = app.descendants(matching: .any).matching(
       NSPredicate(
         format: "identifier == %@ OR identifier BEGINSWITH %@",
@@ -102,7 +106,8 @@ final class WelcomeTests: XCTestCase {
     XCTAssertTrue(app.buttons["Feed"].isSelected)
     let likes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Likes:")).firstMatch
     XCTAssertTrue(likes.waitForExistence(timeout: 25), app.debugDescription)
-    XCTAssertTrue(app.buttons["Real"].firstMatch.exists || app.staticTexts["Author confirmed AI use"].firstMatch.exists)
+    XCTAssertTrue(app.buttons["More discovery actions"].firstMatch.exists)
+    XCTAssertFalse(app.buttons["Disclose AI use"].firstMatch.isHittable)
     capture("Feed - actions and navigation")
     create.tap()
     XCTAssertTrue(app.buttons["Gallery"].waitForExistence(timeout: 10))
@@ -175,7 +180,7 @@ final class WelcomeTests: XCTestCase {
     app.navigationBars.buttons.element(boundBy: 0).tap()
     app.navigationBars.buttons.element(boundBy: 0).tap()
     if app.buttons["Close preview"].exists { app.buttons["Close preview"].tap() }
-    app.segmentedControls.buttons.element(boundBy: 1).tap()
+    app.buttons["Photos"].tap()
     XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 8))
     let tiles = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH %@", "eidola.grid."))
@@ -247,14 +252,18 @@ final class WelcomeTests: XCTestCase {
     let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "eidola.challenge.")).firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 30))
     card.tap()
-    let report = app.buttons["Report discovery"]
-    XCTAssertTrue(report.waitForExistence(timeout: 20))
-    XCTAssertGreaterThanOrEqual(report.frame.height, 44)
-    XCTAssertLessThanOrEqual(report.frame.maxY, createTab.frame.minY)
-    app.swipeUp()
-    XCTAssertLessThanOrEqual(report.frame.maxY, createTab.frame.minY)
-    XCTAssertTrue(report.isHittable)
+    let more = app.buttons["More discovery actions"].firstMatch
+    XCTAssertTrue(more.waitForExistence(timeout: 20))
+    let actions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Discovery actions")).firstMatch
+    for _ in 0..<4 where !actions.isHittable { app.swipeUp() }
+    XCTAssertTrue(actions.isHittable)
+    XCTAssertGreaterThanOrEqual(actions.frame.height, 44)
+    XCTAssertLessThanOrEqual(actions.frame.maxY, createTab.frame.minY)
     capture("Discovery - bottom action")
+    actions.tap()
+    let report = app.buttons["Report discovery"]
+    XCTAssertTrue(report.waitForExistence(timeout: 8))
+    XCTAssertTrue(report.isHittable)
     report.tap()
     XCTAssertTrue(app.navigationBars["Report discovery"].waitForExistence(timeout: 5))
   }
@@ -264,7 +273,7 @@ final class WelcomeTests: XCTestCase {
     let app = XCUIApplication()
     app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "challenges"
     app.launch()
-    let drawingFilter = app.segmentedControls.buttons["Drawing"]
+    let drawingFilter = app.buttons["Drawing"]
     XCTAssertTrue(drawingFilter.waitForExistence(timeout: 20))
     drawingFilter.tap()
     let card = app.buttons.matching(
@@ -279,9 +288,75 @@ final class WelcomeTests: XCTestCase {
     for _ in 0..<4 where !challenge.isHittable { app.swipeUp() }
     XCTAssertTrue(challenge.isHittable)
     challenge.tap()
+    let begin = app.buttons["Draw your answer"]
+    XCTAssertTrue(begin.waitForExistence(timeout: 10))
+    capture("Challenge - invitation")
+    begin.tap()
     XCTAssertTrue(app.navigationBars["Drawing challenge"].waitForExistence(timeout: 15))
     XCTAssertTrue(app.buttons["Submit drawing"].waitForExistence(timeout: 30))
     capture("Challenge - drawing")
+  }
+
+  func testAuthorConfiguresTemporaryTextChallenge() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "create"
+    app.launch()
+    selectLibraryPhoto(in: app)
+    app.buttons["Next"].tap()
+    app.buttons["Next"].tap()
+    app.buttons["Temporary"].tap()
+    let mode = app.switches["Challenge Mode"]
+    if !mode.isHittable { app.swipeUp() }
+    mode.tap()
+    app.buttons["Text"].tap()
+    XCTAssertFalse(app.buttons["Share"].isEnabled)
+    let caption = app.textViews.firstMatch
+    if !caption.isHittable { app.swipeDown() }
+    caption.tap()
+    caption.typeText("Two pipes")
+    XCTAssertTrue(app.buttons["Share"].isEnabled)
+    capture("Create - timed text challenge")
+  }
+
+  func testSubmittedTextResultUnlocksEntryAndOriginal() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    let person = ["username": "reviewer"]
+    let image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQukAAAAASUVORK5CYII="
+    let post: [String: Any] = ["id": 92, "imageUrl": image, "isChallenge": true, "challengeType": "text", "user": person]
+    let routes: [String: Any] = [
+      "GET /api/feed/explore": ["posts": [post], "hasMore": false],
+      "GET /api/posts/92": post,
+      "GET /api/notifications/count": ["count": 0],
+      "POST /api/challenges/92/submit": ["rank": 2, "points": 83, "similarityScore": 0.83],
+      "GET /api/challenges/92/submissions": [
+        "original": ["caption": "Sleepy eyes in the tree."],
+        "submissions": [["id": 3, "rank": 1, "textGuess": "A sleepy tree.", "similarityScore": 0.91, "user": person]]
+      ]
+    ]
+    app.launchEnvironment["EIDOLA_UI_RESPONSES"] = String(decoding: try JSONSerialization.data(withJSONObject: routes), as: UTF8.self)
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "home"
+    app.launch()
+    let invitation = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Challenge ·")).firstMatch
+    XCTAssertTrue(invitation.waitForExistence(timeout: 10))
+    invitation.tap()
+    app.buttons["Write your answer"].tap()
+    XCTAssertFalse(app.staticTexts["Sleepy eyes in the tree."].exists)
+    let field = app.textViews.firstMatch
+    field.tap()
+    field.typeText("A face")
+    let submit = app.buttons["Submit answer"]
+    if !submit.isHittable { app.swipeUp() }
+    submit.tap()
+    XCTAssertTrue(app.staticTexts["Sleepy eyes in the tree."].waitForExistence(timeout: 10))
+    capture("Challenge - scored result")
+    let entries = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Other interpretations")).firstMatch
+    if !entries.isHittable { app.swipeUp() }
+    entries.tap()
+    app.buttons.containing(.staticText, identifier: "A sleepy tree.").firstMatch.tap()
+    XCTAssertTrue(app.staticTexts["A sleepy tree."].waitForExistence(timeout: 5))
+    capture("Challenge - full entry")
   }
 
   func testZSignInAndLoadOwnProfile() throws {

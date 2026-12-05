@@ -65,6 +65,7 @@ struct Eligibility: Decodable {
     let distance: Double?
 }
 struct Submission: Decodable, Identifiable {
+    let isOwn: Bool?
     let id, rank: Int
     let drawingData: Drawing?
     let textGuess: String?
@@ -93,7 +94,10 @@ struct Results: Decodable {
     let original: Original?
     let submissions: [Submission]
 }
-struct Score: Decodable { let rank, points: Int }
+struct Score: Decodable {
+    let rank, points: Int
+    let similarityScore: NumericValue?
+}
 struct Tag: Decodable, Identifiable {
     let id: Int
     let name: String

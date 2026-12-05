@@ -224,29 +224,19 @@ struct ExploreScreen: View {
         }
       } else if list {
         ScrollView {
-          LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 8) {
+          LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 3) {
             ForEach(posts) { post in
               NavigationLink {
                 PostScreen(id: post.id)
               } label: {
                 Color.clear.aspectRatio(1, contentMode: .fit).overlay {
                   thumbnail(post) { loadedGrid.insert(post.id) }
-                }.overlay(alignment: .bottomLeading) {
-                  VStack(alignment: .leading) {
-                    Text("@" + (post.author ?? ""))
-                    if let address = post.address { Label(address, systemImage: "mappin") }
-                  }.font(.caption).foregroundStyle(.white).lineLimit(1).padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                      LinearGradient(
-                        colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
-                }.overlay(alignment: .topTrailing) { count(post) }.clipShape(
-                  RoundedRectangle(cornerRadius: 12))
+                }.overlay(alignment: .topTrailing) { count(post) }
               }.buttonStyle(.plain)
                 .accessibilityIdentifier("eidola.grid.\(post.id)")
                 .accessibilityValue(loadedGrid.contains(post.id) ? "Photo loaded" : "Photo loading")
             }
-          }.padding(8)
+          }.padding(3)
         }
       } else {
         MapReader { proxy in
@@ -293,10 +283,10 @@ struct ExploreScreen: View {
                 PostScreen(id: post.id)
               } label: {
                 HStack {
-                  thumbnail(post) { loadedPreview = post.id }.frame(width: 96, height: 84).clipped()
+                  thumbnail(post) { loadedPreview = post.id }.frame(width: 64, height: 64).clipped()
                     .cornerRadius(8)
                   VStack(alignment: .leading, spacing: 4) {
-                    Text(post.title ?? "What do you see?").font(.system(.headline, design: .serif, weight: .bold))
+                    Text(post.title ?? post.address ?? "View discovery").font(.system(.headline, weight: .bold))
                     Text("by @" + (post.author ?? "")).font(.subheadline)
                     if let address = post.address { Text(address).font(.caption) }
                   }.foregroundStyle(.primary)
@@ -310,7 +300,7 @@ struct ExploreScreen: View {
                 Image(systemName: "xmark.circle.fill")
               }
               .accessibilityLabel("Close preview")
-            }.padding(12).background(Color.journalPaper, in: RoundedRectangle(cornerRadius: 10))
+            }.padding(12).background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 10))
               .padding(8)
           }
         }
@@ -324,11 +314,9 @@ struct ExploreScreen: View {
       }
     }
     .navigationTitle("Explore").navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        Picker("View", selection: $list) {
-          Image(systemName: "map").tag(false).accessibilityLabel("Map")
-          Image(systemName: "list.bullet").tag(true).accessibilityLabel("List")
-        }.pickerStyle(.segmented).frame(width: 100)
+      .safeAreaInset(edge: .top, spacing: 0) {
+        SectionTabs(titles: ["Map", "Photos"], values: [false, true], selection: $list).padding(.horizontal, 16)
+          .background(Color(.systemBackground))
       }
       .task(id: isActive && phase == .active) {
         if isActive && phase == .active { locate() }
@@ -393,8 +381,41 @@ struct ExploreScreen: View {
   @ViewBuilder private func count(_ post: Post) -> some View {
     if let visits = post.checkinsCount, visits > 0 {
       Text("\(visits)").font(.caption2.bold()).foregroundStyle(.white)
-        .padding(4).background(Color.orange, in: Capsule())
+        .padding(4).background(Color(white: 0.18), in: Capsule())
     }
+  }
+}
+
+struct ChainPreview: View {
+  let id: Int
+  var body: some View {
+    Resource(load: { try await API.fetch("chain/\(id)") }) { (chain: Chain) in
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          if chain.entries.isEmpty { Text("No one has joined this chain yet.") }
+          ForEach(chain.entries) { entry in
+            NavigationLink { ChainEntryCard(entry: entry).padding() } label: { VisitRow(entry: entry) }
+          }
+          NavigationLink { ChainScreen(id: id) } label: { Text("View photo chain") }.buttonStyle(SolidAction())
+        }.padding()
+      }
+    }.navigationTitle("Photo chain").navigationBarTitleDisplayMode(.inline)
+  }
+}
+
+private struct VisitRow: View {
+  let entry: Entry
+  var body: some View {
+    HStack {
+      Image(systemName: "link").frame(width: 32)
+      VStack(alignment: .leading) {
+        Text("Visit #\(entry.position)").font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline))
+        Text("@\(entry.user.username)").font(.caption).foregroundStyle(.secondary)
+      }
+      Spacer()
+      AsyncImage(url: entry.photoUrl) { image in image.resizable().scaledToFill() } placeholder: { PhotoPlaceholder() }
+        .frame(width: 48, height: 48).clipped().cornerRadius(5)
+    }.frame(minHeight: 54).contentShape(Rectangle())
   }
 }
 
@@ -406,7 +427,11 @@ struct ChainScreen: View {
   var body: some View {
     List {
       Resource(load: { try await API.fetch("posts/\(id)") }) { (post: Post) in
-        Section("Original discovery") { FeedCard(post: post) }
+        VStack(alignment: .leading, spacing: 8) {
+          Photo(url: post.imageUrl, sensitive: post.isNsfw == true)
+          NavigationLink(post.title ?? post.address ?? "Original discovery") { PostScreen(id: post.id) }
+            .font(.headline)
+        }
       }
       Resource(key: "\(revision)", load: { try await API.fetch("chain/\(id)") }) { (chain: Chain) in
         if chain.entries.isEmpty {
@@ -414,7 +439,10 @@ struct ChainScreen: View {
             "No one has joined this chain yet", systemImage: "mappin",
             description: Text("Be the first to visit this spot!"))
         }
-        ForEach(chain.entries) { entry in ChainEntryCard(entry: entry) }
+        ForEach(chain.entries) { entry in
+          NavigationLink { ScrollView { ChainEntryCard(entry: entry).padding() }.navigationTitle("Chain entry") }
+          label: { VisitRow(entry: entry) }
+        }
       }
       Resource(
         key: "\(revision)-\(String(describing: locator.place))",
@@ -422,7 +450,10 @@ struct ChainScreen: View {
           try await API.fetch("chain/\(id)/can-join", locator.place?.query ?? [:])
         }
       ) { (eligibility: Eligibility) in
-        if eligibility.canJoin {
+        if locator.place == nil && eligibility.reason != "already_joined" {
+          Button("Check location to join") { locator.request() }
+          if let error = locator.error { Text(error).font(.footnote) }
+        } else if eligibility.canJoin {
           Button("Join this chain") { compose = true }
         } else {
           Text(
@@ -431,7 +462,7 @@ struct ChainScreen: View {
         }
         if let distance = eligibility.distance { Text("\(Int(distance)) m away") }
       }
-    }.navigationTitle("Photo chain")
+    }.listStyle(.plain).navigationTitle("Photo chain").navigationBarTitleDisplayMode(.inline)
       .task { locator.request() }
       .errorAlert($locator.error)
       .fullScreenCover(isPresented: $compose) {
@@ -463,7 +494,7 @@ private struct ChainEntryCard: View {
           }
         }
         Spacer()
-        Text("#\(entry.position)").font(.subheadline.bold()).padding(6).background(
+        Text("#\(entry.position)").font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline)).padding(6).background(
           .thinMaterial, in: Capsule())
       }
       Photo(url: entry.photoUrl, drawing: annotated ? entry.userDrawing : nil)
