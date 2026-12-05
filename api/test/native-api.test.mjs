@@ -112,6 +112,14 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
     }, 201)
     const base = 'challenges/' + challenge.id
     const answer = type === 'text' ? { textGuess: 'face' } : { drawingData: { dataUrl: visitorImage } }
+    const before = await request('user/me', author)
+    assert.equal((await request('posts/' + challenge.id, author)).isOwner, true)
+    const ownAnswer = type === 'text' ? answer : { drawingData: drawing }
+    const rejected = await post(base + '/submit', author, ownAnswer, 403)
+    assert.match(rejected.error, /own challenge/)
+    assert.equal((await request('user/me', author)).points, before.points)
+    assert.equal((await request('posts/' + challenge.id, author)).submissionsCount, 0)
+    assert.equal((await request(base + '/leaderboard', author)).totalSubmissions, 0)
     const submission = await post(base + '/submit', visitor, answer, 201)
     assert.equal(submission.rank, 1)
     const feedCard = (await request('feed',visitor)).posts.find(item => item.id === challenge.id)

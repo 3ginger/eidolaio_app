@@ -163,6 +163,7 @@ struct Photo: View {
   let url: URL
   var drawing: Drawing?
   var sensitive = false
+  var showsDrawing: Bool?
   @State private var reveal = false
   @State private var requestVersion = 0
 
@@ -173,6 +174,13 @@ struct Photo: View {
           Button { reveal = true } label: {
             Label("Show sensitive photo", systemImage: "eye.slash")
               .frame(maxWidth: .infinity, maxHeight: .infinity)
+          }
+        } else if let showsDrawing {
+          // The original stays mounted while the second image loads and between toggles.
+          remotePhoto(url).overlay {
+            if let source = drawing?.dataUrl {
+              DrawingOverlay(source: source, visible: showsDrawing).id(source)
+            }
           }
         } else if let bytes = drawing?.imageBytes, let image = UIImage(data: bytes) {
           fitted(Image(uiImage: image))
@@ -218,6 +226,63 @@ struct Photo: View {
       default: PhotoPlaceholder().accessibilityIdentifier("discovery.photo.loading.\(self.url.lastPathComponent)")
       }
     }.id(requestVersion)
+  }
+}
+
+private struct DrawingOverlay: View {
+  let source: String
+  let visible: Bool
+  @State private var image: UIImage?
+  @State private var attempt = 0
+  @State private var failed = false
+
+  var body: some View {
+    ZStack {
+      if let image {
+        Image(uiImage: image).resizable().scaledToFit()
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .accessibilityLabel("Discovery drawing").accessibilityIdentifier("discovery.drawing.loaded")
+      } else if failed {
+        Button("Retry drawing") { attempt += 1 }
+          .buttonStyle(.borderedProminent)
+      } else if visible {
+        ProgressView().tint(.white).padding(8).background(.black.opacity(0.6), in: Circle())
+          .accessibilityLabel("Loading drawing")
+      }
+    }
+    .opacity(visible ? 1 : 0)
+    .allowsHitTesting(visible && failed)
+    .accessibilityHidden(!visible)
+    .onChange(of: visible, initial: true) { _, showing in
+      if showing && attempt == 0 { attempt = 1 }
+    }
+    .task(id: attempt) {
+      guard attempt > 0 else { return }
+      failed = false
+      do {
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["EIDOLA_TEST_SLOW_PHOTOS"] == "1" {
+          try await Task.sleep(for: .seconds(8))
+        }
+        #endif
+        let data: Data
+        if source.hasPrefix("data:image/"), let bytes = Drawing(dataUrl: source).imageBytes {
+          data = bytes
+        } else if let url = URL(string: source), url.scheme == "https" {
+          let (bytes, response) = try await URLSession.shared.data(from: url)
+          guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+          }
+          data = bytes
+        } else { throw URLError(.unsupportedURL) }
+        guard let decoded = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+        let prepared = await decoded.byPreparingForDisplay() ?? decoded
+        try Task.checkCancellation()
+        image = prepared
+      } catch {
+        if !Task.isCancelled { failed = true }
+      }
+    }
   }
 }
 

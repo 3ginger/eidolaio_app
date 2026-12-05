@@ -30,7 +30,7 @@ struct FeedCard: View {
     if !deleted {
       VStack(alignment: .leading, spacing: 0) {
         header
-        Photo(url: current.imageUrl, drawing: canReveal && tracing ? current.userDrawing : nil, sensitive: current.isNsfw == true)
+        Photo(url: current.imageUrl, drawing: canReveal ? current.userDrawing : nil, sensitive: current.isNsfw == true, showsDrawing: tracing)
           .simultaneousGesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
             switch gesture {
             case .first:
@@ -74,7 +74,7 @@ struct FeedCard: View {
             Divider()
             Button { present(.chain) } label: { ActionLine(title: "Photo chain", detail: expanded ? current.address : nil, icon: "link") }
           }
-          if current.isChallenge == true {
+          if current.isChallenge == true && current.isOwner != true {
             Divider()
             Button { present(.challenge) } label: {
               ActionLine(title: current.hasSubmitted == true ? "View interpretations" : "Try the challenge",

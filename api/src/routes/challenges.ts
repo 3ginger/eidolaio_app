@@ -150,18 +150,23 @@ router.post('/:id/submit', requireAuth, async (req: Request, res: Response) => {
 
     // Get challenge details
     const challenge = await getOne<{
+      user_id: number
       is_challenge: boolean
       challenge_type: string
       user_drawing: object | null
       user_caption: string | null
       image_url: string
     }>(
-      'SELECT is_challenge, challenge_type, user_drawing, user_caption, image_url FROM eidola.posts WHERE id = $1',
+      'SELECT user_id, is_challenge, challenge_type, user_drawing, user_caption, image_url FROM eidola.posts WHERE id = $1',
       [challengeId]
     )
 
     if (!challenge?.is_challenge) {
       return res.status(404).json({ error: 'Challenge not found' })
+    }
+
+    if (challenge.user_id === req.userId) {
+      return res.status(403).json({ error: 'You cannot submit to your own challenge' })
     }
 
     // Check if already submitted

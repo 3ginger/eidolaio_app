@@ -505,7 +505,7 @@ private struct ChainEntryCard: View {
         Text("#\(entry.position)").font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline)).padding(6).background(
           .thinMaterial, in: Capsule())
       }
-      Photo(url: entry.photoUrl, drawing: annotated ? entry.userDrawing : nil)
+      Photo(url: entry.photoUrl, drawing: entry.userDrawing, showsDrawing: annotated)
         .overlay(alignment: .bottomTrailing) {
           if entry.userDrawing?.dataUrl != nil {
             Button {

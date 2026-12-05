@@ -246,6 +246,63 @@ final class WelcomeTests: XCTestCase {
                screenshot: "Discovery - photo loading")
   }
 
+  func testOwnerCanToggleDrawingWithoutExposingTheBackgroundOrJoining() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    func swatch(_ color: UIColor) -> String {
+      let bounds = CGRect(x: 0, y: 0, width: 40, height: 40)
+      let image = UIGraphicsImageRenderer(bounds: bounds).pngData { ctx in
+        color.setFill()
+        ctx.fill(bounds)
+      }
+      return "data:image/png;base64," + image.base64EncodedString()
+    }
+    let post: [String: Any] = ["id": 72, "imageUrl": swatch(.red), "userDrawing": ["dataUrl": swatch(.blue)],
+      "title": "My discovery", "isChallenge": true, "isOwner": true, "user": ["username": "author"]]
+    let routes: [String: Any] = ["GET /api/feed/explore": ["posts": [post], "hasMore": false],
+      "GET /api/posts/72": post, "GET /api/notifications/count": ["count": 0]]
+    app.launchEnvironment["EIDOLA_UI_RESPONSES"] = String(decoding: try JSONSerialization.data(withJSONObject: routes), as: UTF8.self)
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "home"
+    app.launchEnvironment["EIDOLA_TEST_SLOW_PHOTOS"] = "1"
+    app.launch()
+    let original = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "discovery.photo.loaded.")).firstMatch
+    XCTAssertTrue(original.waitForExistence(timeout: 20))
+    let frame = original.frame
+    func checkPixel(blue: Bool, line: UInt = #line) throws {
+      let screen = try XCTUnwrap(app.screenshot().image.cgImage)
+      let scale = CGFloat(screen.width) / app.frame.width
+      let box = CGRect(x: (frame.minX + frame.width / 4) * scale, y: (frame.minY + frame.height / 4) * scale, width: 1, height: 1)
+      let sample = try XCTUnwrap(screen.cropping(to: box.integral))
+      var rgba = [UInt8](repeating: 0, count: 4)
+      try rgba.withUnsafeMutableBytes { buffer in
+        let flags = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        let ctx = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+          bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: flags))
+        ctx.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+      }
+      XCTAssertGreaterThan(rgba[blue ? 2 : 0], 180, "Unexpected pixel: \(rgba)", line: line)
+      XCTAssertLessThan(rgba[blue ? 0 : 2], 100, "Unexpected pixel: \(rgba)", line: line)
+    }
+    let join = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Challenge ·")).firstMatch
+    XCTAssertFalse(join.exists)
+    try checkPixel(blue: false)
+    app.buttons["Show drawing"].tap()
+    try checkPixel(blue: false) // The drawing is still loading. The original must be visible.
+    let drawing = app.descendants(matching: .any)["discovery.drawing.loaded"].firstMatch
+    XCTAssertTrue(drawing.waitForExistence(timeout: 20))
+    try checkPixel(blue: true)
+    for _ in 0..<3 {
+      app.buttons["Show original"].tap()
+      try checkPixel(blue: false)
+      app.buttons["Show drawing"].tap()
+      try checkPixel(blue: true)
+    }
+    app.buttons["My discovery"].tap()
+    XCTAssertTrue(app.navigationBars["Discovery"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["More discovery actions"].firstMatch.exists)
+    XCTAssertFalse(join.exists)
+  }
+
   func testDiscoveryReportClearsTabBar() {
     continueAfterFailure = false
     let app = XCUIApplication()
