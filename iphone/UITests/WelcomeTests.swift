@@ -423,11 +423,13 @@ final class WelcomeTests: XCTestCase {
     app.buttons["Temporary"].tap()
     XCTAssertTrue(app.buttons["Temporary"].isSelected)
     XCTAssertEqual(mode.value as? String, "1")
+    let formatHeading = app.staticTexts["Answer with"]
+    XCTAssertTrue(formatHeading.exists)
     if !mode.isHittable { app.swipeUp() }
     mode.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
     XCTAssertEqual(mode.value as? String, "0")
     XCTAssertTrue(app.buttons["Share"].isEnabled)
-    XCTAssertFalse(app.buttons["Drawing"].exists)
+    XCTAssertTrue(formatHeading.waitForNonExistence(timeout: 5))
     capture("Create - temporary sight")
   }
 
