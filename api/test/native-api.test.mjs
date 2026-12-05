@@ -104,6 +104,25 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
   assert.equal(chain.totalEntries, 1)
   assert.deepEqual(chain.entries[0].userDrawing,{dataUrl:visitorImage})
 
+  for (const kind of ['persistent', 'temporary']) {
+    for (const enabled of [false, true]) {
+      const created = await post('posts', author, {
+        type: kind, imageUrl, location, isChallenge: enabled, challengeType: 'text',
+        challengeDifficulty: 'easy', userCaption: 'Two eyes'
+      }, 201)
+      const record = await request('posts/' + created.id, author)
+      assert.equal(record.type, kind)
+      assert.equal(record.isChallenge, enabled)
+      assert.equal(record.challengeType, enabled ? 'text' : null)
+      assert.equal(record.expiresAt, null)
+      assert.deepEqual(record.location, location)
+      const matching = (await request('posts?type=challenge', visitor)).posts
+      assert.equal(matching.some(item => item.id === created.id), enabled)
+      const published = (await request('feed', visitor)).posts
+      assert.ok(published.some(item => item.id === created.id))
+    }
+  }
+
   for (const type of ['text', 'draw']) {
     const drawing = { dataUrl: imageUrl }
     const challenge = await post('posts', author, {

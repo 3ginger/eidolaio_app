@@ -59,7 +59,9 @@ router.get('/', optionalAuth, async (req: Request, res: Response) => {
     let paramIndex = 1
 
     // Filter by type if specified
-    if (type) {
+    if (type === 'challenge') {
+      whereClause += " AND (p.is_challenge = true OR p.type = 'challenge')"
+    } else if (type) {
       whereClause += ` AND p.type = $${paramIndex++}`
       params.push(type)
     }
@@ -156,7 +158,6 @@ router.post('/', requireAuth, async (req: Request, res: Response) => {
       address,
       userDrawing: rawDrawing,
       userCaption,
-      isChallenge,
       challengeType,
       challengeDifficulty,
       expiresAt,
@@ -167,6 +168,13 @@ router.post('/', requireAuth, async (req: Request, res: Response) => {
     if (!type || !imageUrl) {
       return res.status(400).json({ error: 'Missing required fields: type, imageUrl' })
     }
+
+    // Older clients used "challenge" for a find whose physical kind was unspecified.
+    const legacyChallenge = type === 'challenge'
+    if (!legacyChallenge && type !== 'persistent' && type !== 'temporary') {
+      return res.status(400).json({ error: 'Choose Persistent or Temporary for the discovery.' })
+    }
+    const isChallenge = legacyChallenge || req.body.isChallenge === true
 
     await requireOwnedMedia(imageUrl, req.userId!)
     if (thumbnailUrl != null) await requireOwnedMedia(thumbnailUrl, req.userId!)
@@ -205,13 +213,13 @@ router.post('/', requireAuth, async (req: Request, res: Response) => {
               req.userId, type, title, description, imageUrl, thumbnailUrl,
               isNsfw, userMarkedNsfw || false, 'approved', JSON.stringify(moderationScore),
               locationPoint, address, JSON.stringify(userDrawing), userCaption,
-              isChallenge || false, challengeType, challengeDifficulty, expiresAt
+              isChallenge, isChallenge ? challengeType : null, isChallenge ? challengeDifficulty : null, expiresAt
             ]
           : [
               req.userId, type, title, description, imageUrl, thumbnailUrl,
               isNsfw, userMarkedNsfw || false, 'approved', JSON.stringify(moderationScore),
               address, JSON.stringify(userDrawing), userCaption,
-              isChallenge || false, challengeType, challengeDifficulty, expiresAt
+              isChallenge, isChallenge ? challengeType : null, isChallenge ? challengeDifficulty : null, expiresAt
             ]
       )
 

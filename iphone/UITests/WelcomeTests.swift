@@ -370,18 +370,29 @@ final class WelcomeTests: XCTestCase {
     selectLibraryPhoto(in: app)
     app.buttons["Next"].tap()
     app.buttons["Next"].tap()
+    XCTAssertFalse(app.buttons["Challenge"].exists)
     app.buttons["Temporary"].tap()
-    let mode = app.switches["Challenge Mode"]
+    XCTAssertFalse(app.buttons["Expires in"].exists)
+    XCTAssertTrue(app.buttons["Add location"].exists)
+    let mode = app.switches["Make it a challenge"]
     if !mode.isHittable { app.swipeUp() }
     mode.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-    app.buttons["Text"].tap()
+    let textOption = app.buttons["Text"]
+    if !textOption.isHittable { app.swipeUp() }
+    textOption.tap()
+    if !app.buttons["Persistent"].isHittable { app.swipeDown() }
+    app.buttons["Persistent"].tap()
+    XCTAssertEqual(mode.value as? String, "1")
+    XCTAssertTrue(app.buttons["Text"].isSelected)
+    app.buttons["Temporary"].tap()
+    XCTAssertEqual(mode.value as? String, "1")
     XCTAssertFalse(app.buttons["Share"].isEnabled)
     let caption = app.descendants(matching: .any)["composer.caption"].firstMatch
     if !caption.isHittable { app.swipeDown() }
     caption.tap()
     caption.typeText("Two pipes")
     XCTAssertTrue(app.buttons["Share"].isEnabled)
-    capture("Create - timed text challenge")
+    capture("Create - temporary text challenge")
     app.buttons["Close"].tap()
     app.buttons["Save draft"].tap()
     let create = app.buttons["Create"]
@@ -394,6 +405,30 @@ final class WelcomeTests: XCTestCase {
     XCTAssertTrue(app.buttons["Text"].isSelected)
     app.buttons["Close"].tap()
     app.buttons["Discard"].tap()
+  }
+
+  func testNewChallengeStartsWithIndependentSightingKind() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "challenges"
+    app.launchEnvironment["EIDOLA_UI_RESPONSES"] = #"{"GET /api/challenges":{"challenges":[],"hasMore":false},"GET /api/user/tags/all":[]}"#
+    app.launch()
+    app.buttons["New challenge"].tap()
+    selectLibraryPhoto(in: app)
+    app.buttons["Next"].tap()
+    app.buttons["Next"].tap()
+    let mode = app.switches["Make it a challenge"]
+    XCTAssertEqual(mode.value as? String, "1")
+    XCTAssertTrue(app.buttons["Persistent"].isSelected)
+    app.buttons["Temporary"].tap()
+    XCTAssertTrue(app.buttons["Temporary"].isSelected)
+    XCTAssertEqual(mode.value as? String, "1")
+    if !mode.isHittable { app.swipeUp() }
+    mode.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    XCTAssertEqual(mode.value as? String, "0")
+    XCTAssertTrue(app.buttons["Share"].isEnabled)
+    XCTAssertFalse(app.buttons["Drawing"].exists)
+    capture("Create - temporary sight")
   }
 
   func testSubmittedTextResultUnlocksEntryAndOriginal() throws {

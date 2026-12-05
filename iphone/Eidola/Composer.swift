@@ -11,7 +11,6 @@ private struct Draft: Codable {
   var type = "persistent"
   var tags: [String] = []
   var sensitive = false
-  var hours = 24
   var challengeEnabled: Bool?
   var challenge = "draw"
   var difficulty = "easy"
@@ -24,13 +23,13 @@ private struct Draft: Codable {
 }
 
 struct Composer: View {
-  var chainID: Int? = nil
-  var checkIn: Place? = nil
-  var startsAsChallenge = false
+  let chainID: Int?
+  let checkIn: Place?
   let published: (Int) -> Void
   @Environment(\.dismiss) private var dismiss
   @Environment(Clerk.self) private var clerk
-  @State private var draft = Draft()
+  @State private var draft: Draft
+
   @State private var photo: UIImage?
   @State private var source: UIImage?
   @State private var placement = CropPlacement()
@@ -45,8 +44,7 @@ struct Composer: View {
   @State private var locating = false
   @State private var savedDraft = false
   @State private var pickingTags = false
-  private enum Choice: String, Identifiable { case duration, difficulty; var id: Self { self } }
-  @State private var choice: Choice?
+  @State private var choosingDifficulty = false
   @State private var publishingError: ServiceError?
   @State private var cameraUnavailable = false
   @State private var leaving = false
@@ -55,6 +53,14 @@ struct Composer: View {
   @State private var submitting = false
   @State private var availableTags = [Tag]()
   @State private var customTag = ""
+
+  init(chainID: Int? = nil, checkIn: Place? = nil, startsAsChallenge: Bool = false,
+       published: @escaping (Int) -> Void) {
+    self.chainID = chainID
+    self.checkIn = checkIn
+    self.published = published
+    _draft = State(initialValue: Draft(challengeEnabled: startsAsChallenge))
+  }
 
   private func requestCamera() async {
     guard UIImagePickerController.isSourceTypeAvailable(.camera) else { cameraUnavailable = true; return }
@@ -87,6 +93,11 @@ struct Composer: View {
       let saved = try? JSONDecoder().decode(Draft.self, from: data)
     else { return }
     draft = saved
+    if saved.type == "challenge" {
+      // Older standalone challenges didn't record whether the sight could be revisited.
+      draft.type = ""
+      draft.challengeEnabled = true
+    }
     if saved.image != nil { step = .details }
     photo = saved.image.flatMap { UIImage(data: $0) }
     source = saved.original.flatMap { UIImage(data: $0) } ?? photo
@@ -141,16 +152,9 @@ struct Composer: View {
         body["challengeType"] = draft.challenge
         body["challengeDifficulty"] = draft.difficulty
       }
-      switch draft.type {
-      case "challenge": break
-      case "temporary":
-        body["expiresAt"] = ISO8601DateFormatter().string(
-          from: Date().addingTimeInterval(Double(draft.hours) * 3600))
-      default:
-        if let point = draft.place {
-          body["location"] = ["lat": point.lat, "lng": point.lng]
-          body["address"] = draft.address
-        }
+      if let point = draft.place {
+        body["location"] = ["lat": point.lat, "lng": point.lng]
+        body["address"] = draft.address
       }
       let result: Identifier = try await API.write("posts", body)
       destination = result.id
@@ -159,7 +163,7 @@ struct Composer: View {
     published(destination)
   }
 
-  private var isChallenge: Bool { draft.type == "challenge" || draft.challengeEnabled == true }
+  private var isChallenge: Bool { draft.challengeEnabled == true }
   private var invalidAnswer: Bool {
     chainID == nil && isChallenge && (draft.challenge == "draw" ? drawing.strokes.isEmpty : draft.caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
   }
@@ -280,7 +284,7 @@ struct Composer: View {
         if step == .draw { Button("Next") { step = .details } }
         if step == .details {
           TaskButton(title: chainID == nil ? "Share" : "Join") { await attemptPublish() }
-            .disabled(invalidAnswer)
+            .disabled(invalidAnswer || (chainID == nil && draft.type.isEmpty))
         }
       }
     }
@@ -326,24 +330,24 @@ struct Composer: View {
         .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
     }
-    .sheet(item: $choice) { option in
+    .sheet(isPresented: $choosingDifficulty) {
       NavigationStack {
-        List {
-          if option == .duration {
-            ForEach([1, 6, 24, 72, 168], id: \.self) { hours in
-              choiceRow(durationLabel(hours), selected: draft.hours == hours) { draft.hours = hours }
+        List(["easy", "medium", "hard"], id: \.self) { difficulty in
+          Button {
+            draft.difficulty = difficulty
+            choosingDifficulty = false
+          } label: {
+            HStack {
+              Text(difficulty.capitalized)
+              Spacer()
+              Image(systemName: draft.difficulty == difficulty ? "checkmark.circle.fill" : "circle")
             }
-          } else {
-            ForEach(["easy", "medium", "hard"], id: \.self) { difficulty in
-              choiceRow(difficulty.capitalized, selected: draft.difficulty == difficulty) { draft.difficulty = difficulty }
-            }
-          }
-        }.listStyle(.plain).navigationTitle(option == .duration ? "Expires in" : "Difficulty").navigationBarTitleDisplayMode(.inline)
+          }.accessibilityAddTraits(draft.difficulty == difficulty ? .isSelected : [])
+        }.listStyle(.plain).navigationTitle("Difficulty").navigationBarTitleDisplayMode(.inline)
       }.presentationDetents([.medium]).presentationDragIndicator(.visible)
     }
     .sheet(isPresented: $locating) { LocationPicker(place: $draft.place, address: $draft.address) }
     .task {
-      if startsAsChallenge { draft.type = "challenge" }
       savedDraft = FileManager.default.fileExists(atPath: draftURL.path)
       availableTags = (try? await API.fetch("user/tags/all")) ?? []
     }
@@ -359,18 +363,6 @@ struct Composer: View {
     }.errorAlert($error)
   }
 
-  private func durationLabel(_ hours: Int) -> String {
-    switch hours {
-    case 1: return "1 hour"
-    case 72: return "3 days"
-    case 168: return "1 week"
-    default: return "\(hours) hours"
-    }
-  }
-  private func choiceRow(_ title: String, selected: Bool, apply: @escaping () -> Void) -> some View {
-    Button { apply(); choice = nil } label: { HStack { Text(title); Spacer(); Image(systemName: selected ? "checkmark.circle.fill" : "circle") } }
-      .accessibilityAddTraits(selected ? .isSelected : [])
-  }
   private func chainContext(_ id: Int) -> some View {
     Resource(load: { try await API.fetch("posts/\(id)") }) { (post: Post) in
       HStack {
@@ -393,31 +385,20 @@ struct Composer: View {
   @ViewBuilder private var details: some View {
     Text("Title (optional)").font(.headline)
     TextField("Give your discovery a name", text: $draft.title).textFieldStyle(.roundedBorder)
-    Text("Discovery type").font(.headline)
-    DraftOptions(
-      options: [("persistent", "Persistent"), ("temporary", "Temporary"), ("challenge", "Challenge")],
-      selection: Binding(get: { draft.type }, set: { type in
-        if draft.type != type { draft.type = type; draft.challengeEnabled = false }
-      })
-    )
+    Text("Could someone see it again?").font(.headline)
+    DraftOptions(options: [("persistent", "Persistent"), ("temporary", "Temporary")], selection: $draft.type)
     switch draft.type {
-    case "persistent":
-      Button(draft.place == nil ? "Add location" : "Edit location") { locating = true }
-      if !draft.address.isEmpty { Text(draft.address) }
-    case "temporary":
-      Button { choice = .duration } label: { LabeledContent("Expires in", value: durationLabel(draft.hours)).frame(minHeight: 44) }
-    default: EmptyView()
+    case "persistent": Text("It stays in place, like a face in a mountain.").font(.footnote).foregroundStyle(.secondary)
+    case "temporary": Text("A passing sight, like a face in a cloud. The photo stays published.").font(.footnote).foregroundStyle(.secondary)
+    default: Text("Choose the kind of sight you photographed.").font(.footnote).foregroundStyle(.secondary)
     }
-    if draft.type != "challenge" {
-      Toggle(
-        "Challenge Mode",
-        isOn: Binding(get: { draft.challengeEnabled == true }, set: { draft.challengeEnabled = $0 })
-      )
-    }
+    Button(draft.place == nil ? "Add location" : "Edit location") { locating = true }
+    if !draft.address.isEmpty { Text(draft.address) }
+    Toggle("Make it a challenge", isOn: Binding(get: { draft.challengeEnabled == true }, set: { draft.challengeEnabled = $0 }))
     if isChallenge {
       Text("Answer with").font(.headline)
       DraftOptions(options: [("draw", "Drawing"), ("text", "Text")], selection: $draft.challenge)
-      Button { choice = .difficulty } label: { LabeledContent("Difficulty", value: draft.difficulty.capitalized).frame(minHeight: 44) }
+      Button { choosingDifficulty = true } label: { LabeledContent("Difficulty", value: draft.difficulty.capitalized).frame(minHeight: 44) }
     }
     Button { pickingTags = true } label: {
       ActionLine(title: "Tags", detail: draft.tags.map { "#" + $0 }.joined(separator: "  "), icon: "number")
