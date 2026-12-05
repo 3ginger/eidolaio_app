@@ -405,11 +405,10 @@ final class WelcomeTests: XCTestCase {
     capture("Chain - interpretation")
     app.navigationBars.buttons.element(boundBy: 0).tap()
     app.buttons["View photo chain"].tap()
-    let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
-    if allow.waitForExistence(timeout: 3) { allow.tap() }
     let membership = app.staticTexts["You have already joined this chain."]
     for _ in 0..<3 where !membership.isHittable { app.swipeUp() }
-    XCTAssertTrue(membership.isHittable)
+    XCTAssertTrue(membership.isHittable, app.debugDescription)
+    XCTAssertFalse(app.alerts.firstMatch.exists)
     XCTAssertFalse(app.buttons["Join this chain"].exists)
     capture("Chain - joined")
   }

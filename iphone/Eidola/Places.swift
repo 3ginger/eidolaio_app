@@ -52,7 +52,14 @@ final class Locator: NSObject, ObservableObject, CLLocationManagerDelegate {
   }
   func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
     requested = false
-    self.error = error.localizedDescription
+    switch (error as? CLError)?.code {
+    case .denied:
+      self.error = "Location access is off. Enable it in iPhone Settings to use your position."
+    case .locationUnknown:
+      self.error = "Your iPhone couldn’t get a location fix. Try again in a moment."
+    default:
+      self.error = "Your location is unavailable. Try again."
+    }
   }
 }
 
@@ -466,8 +473,6 @@ struct ChainScreen: View {
         if let distance = eligibility.distance { Text("\(Int(distance)) m away") }
       }
     }.listStyle(.plain).navigationTitle("Photo chain").navigationBarTitleDisplayMode(.inline)
-      .task { locator.request() }
-      .errorAlert($locator.error)
       .fullScreenCover(isPresented: $compose) {
         NavigationStack {
           Composer(chainID: id, checkIn: locator.place) { _ in
