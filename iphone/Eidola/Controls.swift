@@ -243,12 +243,13 @@ struct PhotoPlaceholder: View {
 struct DiscoveryThumbnail: View {
   let post: Post
   var ratio: CGFloat = 1
+  var onLoad: () -> Void = {}
   var body: some View {
     Color.clear.aspectRatio(ratio, contentMode: .fit).overlay {
       GeometryReader { frame in
         AsyncImage(url: post.thumbnailUrl ?? post.imageUrl) { phase in
           switch phase {
-          case .success(let image): image.resizable().scaledToFill()
+          case .success(let image): image.resizable().scaledToFill().onAppear(perform: onLoad)
           case .failure: Image(systemName: "photo").accessibilityLabel("Photo unavailable")
           default: PhotoPlaceholder()
           }

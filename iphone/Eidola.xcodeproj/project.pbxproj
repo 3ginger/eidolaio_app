@@ -5,6 +5,9 @@
 	};
 	objectVersion = 56;
 	objects = {
+		AC26001D0000000000000001 = { isa = PBXFileReference; path = "Eidola/Assets.xcassets/TreeStudy.imageset/tree.jpg"; sourceTree = "<group>"; lastKnownFileType = image.jpeg; };
+		AC26001D0000000000000002 = { isa = PBXBuildFile; fileRef = AC26001D0000000000000001; };
+		AC26001D0000000000000003 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AC26001D0000000000000002,); runOnlyForDeploymentPostprocessing = 0; };
 		FB71B728CA304E8190A0E375 = { isa = PBXFileReference; path = "Fonts/DMSans-LICENSE.txt"; sourceTree = "<group>"; };
 		5E4EB6B37AA04B87A340A81A = { isa = PBXBuildFile; fileRef = FB71B728CA304E8190A0E375; };
 		E489E86D71DD4F7ABE056D8B = { isa = PBXFileReference; path = "Fonts/DMSans-Bold.ttf"; sourceTree = "<group>"; };
@@ -20,7 +23,7 @@
 		82DAC19CD3097E2B15003058 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = io.eidola.app.uitests; PRODUCT_NAME = EidolaUITests; TEST_TARGET_NAME = Eidola; TARGETED_DEVICE_FAMILY = 1; }; };
 		F88A40F2CE65C9FA2DEB84E3 = { isa = XCBuildConfiguration; name = Release; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = io.eidola.app.uitests; PRODUCT_NAME = EidolaUITests; TEST_TARGET_NAME = Eidola; TARGETED_DEVICE_FAMILY = 1; }; };
 		D19091B61E465A71EDD8F556 = { isa = XCConfigurationList; buildConfigurations = (82DAC19CD3097E2B15003058, F88A40F2CE65C9FA2DEB84E3); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		C3167803CAF7D37013DA2740 = { isa = PBXNativeTarget; name = EidolaUITests; productName = EidolaUITests; productType = "com.apple.product-type.bundle.ui-testing"; buildConfigurationList = D19091B61E465A71EDD8F556; buildPhases = (EFEDEC254BF26D8890E11C6E,); buildRules = (); dependencies = (DB710E08CB3CF910361DE281,); productReference = 6DABE970EA2DDE93BF819A79; };
+		C3167803CAF7D37013DA2740 = { isa = PBXNativeTarget; name = EidolaUITests; productName = EidolaUITests; productType = "com.apple.product-type.bundle.ui-testing"; buildConfigurationList = D19091B61E465A71EDD8F556; buildPhases = (EFEDEC254BF26D8890E11C6E, AC26001D0000000000000003,); buildRules = (); dependencies = (DB710E08CB3CF910361DE281,); productReference = 6DABE970EA2DDE93BF819A79; };
 
 		F97F0A2C270C2C6857ED8C8A = {
 			isa = PBXFileReference;
@@ -127,7 +130,7 @@
 		};
 		DC76E9F0C0006E8F919E0C51 = {
 			isa = PBXGroup;
-			children = (94D3E28BFF0BE447EC36F71C, F27FEDE2220BCD326AEE3E86, 6ED7EFE0FFDEE78D655E5AD6, FBDC4F23F93125BBEEAE800C);
+			children = (AC26001D0000000000000001, 94D3E28BFF0BE447EC36F71C, F27FEDE2220BCD326AEE3E86, 6ED7EFE0FFDEE78D655E5AD6, FBDC4F23F93125BBEEAE800C);
 			sourceTree = "<group>";
 		};
 		F38DE2358E07B0C3D99164B3 = {

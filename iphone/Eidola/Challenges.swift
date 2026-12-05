@@ -4,6 +4,7 @@ import SwiftUI
 struct ChallengesScreen: View {
   @State private var filter = "all"
   @State private var creating = false
+  @State private var loadedPhotos: Set<Int> = []
   @State private var published: Int?
   @State private var revision = 0
   var body: some View {
@@ -14,13 +15,14 @@ struct ChallengesScreen: View {
                   refreshID: revision, gridColumns: 2, emptyTitle: "No challenges yet", emptyButton: "Create a challenge", onEmpty: { creating = true }) { (post: Post) in
           NavigationLink { PostScreen(id: post.id) } label: {
             VStack(alignment: .leading, spacing: 5) {
-              DiscoveryThumbnail(post: post, ratio: 0.90).clipShape(RoundedRectangle(cornerRadius: 6))
-              Text(post.title ?? "What do you see?").font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline)).lineLimit(2)
+              DiscoveryThumbnail(post: post, ratio: 0.90) { loadedPhotos.insert(post.id) }.clipShape(RoundedRectangle(cornerRadius: 6))
+              Text(post.title ?? post.address ?? "What do you see?").font(.custom("DMSans-Bold", size: 14, relativeTo: .subheadline)).lineLimit(2)
               Text([post.challengeType == "text" ? "Text" : "Drawing", post.challengeDifficulty?.capitalized]
                 .compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
               if post.hasSubmitted == true { Label("Completed", systemImage: "checkmark.circle").font(.caption) }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 3).padding(.bottom, 12)
           }.buttonStyle(.plain).accessibilityIdentifier("eidola.challenge.\(post.id)")
+            .accessibilityValue(loadedPhotos.contains(post.id) ? "Photo loaded" : "Photo loading")
         }
       }.padding(.horizontal, 14)
     }.navigationTitle("Challenges").navigationBarTitleDisplayMode(.inline).refreshable { revision += 1 }

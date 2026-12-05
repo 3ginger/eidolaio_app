@@ -187,7 +187,11 @@ final class WelcomeTests: XCTestCase {
     XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 10))
     let ready = XCTNSPredicateExpectation(
       predicate: NSPredicate { _, _ in
-        let visible = tiles.allElementsBoundByIndex.filter { $0.isHittable }
+        let viewport = app.scrollViews.firstMatch.frame
+        let visible = tiles.allElementsBoundByIndex.filter { tile in
+          let frame = tile.frame
+          return !frame.isEmpty && viewport.contains(CGPoint(x: frame.midX, y: frame.midY))
+        }
         return !visible.isEmpty && visible.allSatisfy { $0.value as? String == "Photo loaded" }
       }, object: app)
     XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 40), .completed)
@@ -280,6 +284,8 @@ final class WelcomeTests: XCTestCase {
       NSPredicate(format: "identifier BEGINSWITH %@", "eidola.challenge.")
     ).firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 30))
+    let thumbnail = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Photo loaded"), object: card)
+    XCTAssertEqual(XCTWaiter.wait(for: [thumbnail], timeout: 30), .completed)
     capture("Challenges - discoveries")
     card.tap()
     let challenge = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Challenge ·"))
@@ -300,8 +306,10 @@ final class WelcomeTests: XCTestCase {
   func testAuthorConfiguresTemporaryTextChallenge() {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "create"
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "home"
+    app.launchEnvironment["EIDOLA_UI_RESPONSES"] = #"{"GET /api/feed/explore":{"posts":[],"hasMore":false},"GET /api/notifications/count":{"count":0},"GET /api/user/tags/all":[]}"#
     app.launch()
+    app.buttons["Create"].tap()
     selectLibraryPhoto(in: app)
     app.buttons["Next"].tap()
     app.buttons["Next"].tap()
@@ -317,13 +325,25 @@ final class WelcomeTests: XCTestCase {
     caption.typeText("Two pipes")
     XCTAssertTrue(app.buttons["Share"].isEnabled)
     capture("Create - timed text challenge")
+    app.buttons["Close"].tap()
+    app.buttons["Save draft"].tap()
+    let create = app.buttons["Create"]
+    XCTAssertTrue(create.waitForExistence(timeout: 8))
+    create.tap()
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Continue editing")).firstMatch.tap()
+    XCTAssertEqual(caption.value as? String, "Two pipes")
+    if !mode.isHittable { app.swipeUp() }
+    XCTAssertEqual(mode.value as? String, "1")
+    XCTAssertTrue(app.buttons["Text"].isSelected)
+    app.buttons["Close"].tap()
+    app.buttons["Discard"].tap()
   }
 
   func testSubmittedTextResultUnlocksEntryAndOriginal() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
     let person = ["username": "reviewer"]
-    let image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQukAAAAASUVORK5CYII="
+    let image = try fixturePhoto()
     let post: [String: Any] = ["id": 92, "imageUrl": image, "isChallenge": true, "challengeType": "text", "user": person]
     let routes: [String: Any] = [
       "GET /api/feed/explore": ["posts": [post], "hasMore": false],
@@ -357,6 +377,41 @@ final class WelcomeTests: XCTestCase {
     app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "A sleepy tree.")).firstMatch.tap()
     XCTAssertTrue(app.staticTexts["A sleepy tree."].waitForExistence(timeout: 5))
     capture("Challenge - full entry")
+  }
+
+  func testPhotoChainOpensVisitAndRetainsMembership() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    let photo = try fixturePhoto()
+    let author = ["username": "northwindow"]
+    let post: [String: Any] = ["id": 21, "type": "persistent", "imageUrl": photo, "title": "Tree on Broome Street", "user": author]
+    let routes: [String: Any] = [
+      "GET /api/feed/explore": ["posts": [post], "hasMore": false],
+      "GET /api/posts/21": post, "GET /api/notifications/count": ["count": 0],
+      "GET /api/chain/21": ["entries": [["id": 12, "position": 2, "photoUrl": photo, "caption": "Another pair of eyes.", "user": author]]],
+      "GET /api/chain/21/can-join": ["canJoin": false, "reason": "already_joined"]
+    ]
+    app.launchEnvironment["EIDOLA_UI_RESPONSES"] = String(decoding: try JSONSerialization.data(withJSONObject: routes), as: UTF8.self)
+    app.launchEnvironment["EIDOLA_REFERENCE_SCENE"] = "home"
+    app.launch()
+    let chain = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Photo chain")).firstMatch
+    XCTAssertTrue(chain.waitForExistence(timeout: 10))
+    chain.tap()
+    let visit = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Visit #2")).firstMatch
+    XCTAssertTrue(visit.waitForExistence(timeout: 10))
+    capture("Chain - visits")
+    visit.tap()
+    XCTAssertTrue(app.staticTexts["Another pair of eyes."].waitForExistence(timeout: 5))
+    capture("Chain - interpretation")
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    app.buttons["View photo chain"].tap()
+    let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+    if allow.waitForExistence(timeout: 3) { allow.tap() }
+    let membership = app.staticTexts["You have already joined this chain."]
+    for _ in 0..<3 where !membership.isHittable { app.swipeUp() }
+    XCTAssertTrue(membership.isHittable)
+    XCTAssertFalse(app.buttons["Join this chain"].exists)
+    capture("Chain - joined")
   }
 
   func testProfilePrivateUploadAndModerationResolution() throws {
@@ -434,6 +489,13 @@ final class WelcomeTests: XCTestCase {
     app.terminate()
     app.launch()
     XCTAssertTrue(profile.waitForExistence(timeout: 30))
+  }
+
+  private func fixturePhoto() throws -> String {
+    let url = try XCTUnwrap(Bundle(for: WelcomeTests.self).url(forResource: "tree", withExtension: "jpg"))
+    let image = try XCTUnwrap(UIImage(contentsOfFile: url.path))
+    let jpeg = try XCTUnwrap(image.jpegData(compressionQuality: 0.60))
+    return "data:image/jpeg;base64," + jpeg.base64EncodedString()
   }
 
   private func selectLibraryPhoto(in app: XCUIApplication) {

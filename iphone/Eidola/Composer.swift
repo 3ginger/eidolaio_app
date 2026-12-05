@@ -14,7 +14,7 @@ private struct Draft: Codable {
   var hours = 24
   var challengeEnabled: Bool?
   var challenge = "draw"
-  var difficulty = "medium"
+  var difficulty = "easy"
   var place: Place?
   var address = ""
   var image: Data?
@@ -39,6 +39,7 @@ struct Composer: View {
   @State private var selection: PhotosPickerItem?
   @State private var camera = false
   @State private var openingLibrary = false
+  @State private var libraryAfterCamera = false
   private enum Step { case upload, position, draw, details }
   @State private var step: Step = .upload
   @State private var locating = false
@@ -180,8 +181,9 @@ struct Composer: View {
           VStack(alignment: .leading, spacing: 16) {
             if let chainID { chainContext(chainID) }
             else {
-              Image("TreeStudy").resizable().scaledToFill().frame(maxWidth: .infinity)
-                .aspectRatio(1.15, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
+              Color(white: 0.12).aspectRatio(1.14, contentMode: .fit)
+                .overlay { Image("CreateStudy").resizable().scaledToFill() }
+                .clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
             }
             Text(chainID == nil ? "What did you spot?" : "Revisit this spot").font(.custom("DMSans-Bold", size: 23, relativeTo: .title2))
             Text(chainID == nil ? "Start with the photo. You can draw your interpretation next." : "Add your view of this spot to the chain.").font(.subheadline)
@@ -235,7 +237,7 @@ struct Composer: View {
               .lineLimit(3...5).padding(10).background(
                 Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
             if chainID == nil { details }
-            Button("Close draft") { leaving = true }.font(.subheadline)
+            Button("Close draft") { leaving = true }.font(.subheadline).frame(minHeight: 44)
             if invalidAnswer { Text(draft.challenge == "draw" ? "Add a tracing to share this challenge." : "Add your interpretation to share this challenge.").font(.footnote) }
           }.padding()
         }
@@ -295,11 +297,13 @@ struct Composer: View {
         dismiss()
       }
     }
-    .sheet(isPresented: $cameraUnavailable) {
+    .sheet(isPresented: $cameraUnavailable, onDismiss: {
+      if libraryAfterCamera { libraryAfterCamera = false; openingLibrary = true }
+    }) {
       VStack(spacing: 16) {
         Label("Camera unavailable", systemImage: "camera.fill").font(.headline)
         Text("Choose a photo from your library or enable camera access in Settings.").font(.subheadline)
-        Button("Choose from Photos") { cameraUnavailable = false; openingLibrary = true }.buttonStyle(SolidAction())
+        Button("Choose from Photos") { libraryAfterCamera = true; cameraUnavailable = false }.buttonStyle(SolidAction())
       }.padding().presentationDetents([.medium])
     }
     .photosPicker(isPresented: $openingLibrary, selection: $selection, matching: .images)
@@ -390,10 +394,12 @@ struct Composer: View {
     Text("Title (optional)").font(.headline)
     TextField("Give your discovery a name", text: $draft.title).textFieldStyle(.roundedBorder)
     Text("Discovery type").font(.headline)
-    Picker("Discovery type", selection: $draft.type) {
-      ForEach(["persistent", "temporary", "challenge"], id: \.self) { Text($0.capitalized).tag($0) }
-    }.pickerStyle(.segmented)
-    .onChange(of: draft.type) { _, _ in draft.challengeEnabled = false }
+    DraftOptions(
+      options: [("persistent", "Persistent"), ("temporary", "Temporary"), ("challenge", "Challenge")],
+      selection: Binding(get: { draft.type }, set: { type in
+        if draft.type != type { draft.type = type; draft.challengeEnabled = false }
+      })
+    )
     switch draft.type {
     case "persistent":
       Button(draft.place == nil ? "Add location" : "Edit location") { locating = true }
@@ -409,10 +415,8 @@ struct Composer: View {
       )
     }
     if isChallenge {
-      Picker("Answer with", selection: $draft.challenge) {
-        Text("Drawing").tag("draw")
-        Text("Text").tag("text")
-      }.pickerStyle(.segmented)
+      Text("Answer with").font(.headline)
+      DraftOptions(options: [("draw", "Drawing"), ("text", "Text")], selection: $draft.challenge)
       Button { choice = .difficulty } label: { LabeledContent("Difficulty", value: draft.difficulty.capitalized).frame(minHeight: 44) }
     }
     Button { pickingTags = true } label: {
@@ -438,6 +442,28 @@ struct Composer: View {
   private func addTag(_ input: String) {
     let tag = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     if !tag.isEmpty && !draft.tags.contains(tag) { draft.tags.append(tag) }
+  }
+}
+
+private struct DraftOptions: View {
+  let options: [(String, String)]
+  @Binding var selection: String
+
+  var body: some View {
+    HStack(spacing: 6) {
+      ForEach(options.indices, id: \.self) { index in
+        let (value, title) = options[index]
+        let selected = value == selection
+        Button { selection = value } label: {
+          Text(title).font(.subheadline.weight(selected ? .bold : .regular))
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .foregroundStyle(selected ? Color(.systemBackground) : Color.primary)
+            .background(selected ? Color.primary : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.3)) }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }
   }
 }
 

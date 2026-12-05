@@ -231,8 +231,9 @@ struct ExploreScreen: View {
               } label: {
                 Color.clear.aspectRatio(1, contentMode: .fit).overlay {
                   thumbnail(post) { loadedGrid.insert(post.id) }
-                }.overlay(alignment: .topTrailing) { count(post) }
+                }.overlay(alignment: .topTrailing) { count(post) }.contentShape(Rectangle())
               }.buttonStyle(.plain)
+                .accessibilityLabel(post.title ?? post.address ?? "Discovery by @" + (post.author ?? "unknown"))
                 .accessibilityIdentifier("eidola.grid.\(post.id)")
                 .accessibilityValue(loadedGrid.contains(post.id) ? "Photo loaded" : "Photo loading")
             }
@@ -394,7 +395,7 @@ struct ChainPreview: View {
         VStack(alignment: .leading, spacing: 12) {
           if chain.entries.isEmpty { Text("No one has joined this chain yet.") }
           ForEach(chain.entries) { entry in
-            NavigationLink { ChainEntryCard(entry: entry).padding() } label: { VisitRow(entry: entry) }
+            NavigationLink { ScrollView { ChainEntryCard(entry: entry).padding() }.navigationTitle("Chain entry") } label: { VisitRow(entry: entry) }
           }
           NavigationLink { ChainScreen(id: id) } label: { Text("View photo chain") }.buttonStyle(SolidAction())
         }.padding()
@@ -450,7 +451,9 @@ struct ChainScreen: View {
           try await API.fetch("chain/\(id)/can-join", locator.place?.query ?? [:])
         }
       ) { (eligibility: Eligibility) in
-        if locator.place == nil && eligibility.reason != "already_joined" {
+        if eligibility.reason == "not_persistent" {
+          Text("This discovery does not have a photo chain.")
+        } else if locator.place == nil && eligibility.reason != "already_joined" {
           Button("Check location to join") { locator.request() }
           if let error = locator.error { Text(error).font(.footnote) }
         } else if eligibility.canJoin {
