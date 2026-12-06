@@ -38,6 +38,14 @@ async function main() {
     console.log('APP GROUP', JSON.stringify({name: group.attributes.name, internal: group.attributes.isInternalGroup,
       allBuilds: group.attributes.hasAccessToAllBuilds, testers: testers.length}));
   }
+  // App-scoped tester data omits names, email addresses and hardware identifiers.
+  const testers = await all(get, `/v1/betaTesters?filter[apps]=${APP_ID}&fields[betaTesters]=state,inviteType,appDevices&limit=200`);
+  for (const person of testers) {
+    const {state, inviteType, appDevices} = person.attributes;
+    const groupsForTester = groups.filter(group => members.get(group.id).some(row => row.id === person.id));
+    console.log('APPLE TESTER', JSON.stringify({groups: groupsForTester.map(group => group.attributes.name),
+      state, inviteType, devices: appDevices?.map(({platform, osVersion, appBuildVersion}) => ({platform, osVersion, appBuildVersion}))}));
+  }
   const [candidate, reference] = await Promise.all(process.argv.slice(2).map(build => inspect(get, build, members)));
   for (const result of [reference, candidate]) console.log('APPLE BUILD', JSON.stringify(result.report));
   console.log('Reference testers missing from candidate assignments:',
