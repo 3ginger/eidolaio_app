@@ -1,0 +1,13 @@
+{
+  "framework": null,
+  "buildCommand": null,
+  "installCommand": null,
+  "headers": [
+    { "source": "/.well-known/apple-app-site-association", "headers": [{ "key": "Content-Type", "value": "application/json" }] },
+    { "source": "/sso-callback", "headers": [{ "key": "Cache-Control", "value": "no-store" }, { "key": "Referrer-Policy", "value": "no-referrer" }] }
+  ],
+  "rewrites": [
+    { "source": "/post/:id([1-9][0-9]*)", "destination": "/index.html" },
+    { "source": "/sso-callback", "destination": "/native-sso-callback.html" }
+  ]
+}

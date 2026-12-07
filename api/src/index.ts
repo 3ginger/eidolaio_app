@@ -16,23 +16,10 @@ import nativeAuthRouter from './routes/nativeAuth.js'
 const app = express()
 const PORT = process.env.PORT || 3001
 
-// Middleware
-const allowedOrigins = [
-  'http://localhost:5173',
-  'https://eidola.io',
-  'https://www.eidola.io',
-  process.env.FRONTEND_URL,
-].filter(Boolean) as string[]
-
+// Native requests do not carry an Origin. Only Eidola's own browser origins
+// may read credentialed responses through CORS.
 app.use(cors({
-  origin: (origin, callback) => {
-    // Allow requests with no origin (like mobile apps or curl)
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true)
-    } else {
-      callback(null, true) // Allow all for now in demo mode
-    }
-  },
+  origin: ['https://eidola.io', 'https://www.eidola.io'],
   credentials: true,
 }))
 app.use(express.json({ limit: '10mb' }))

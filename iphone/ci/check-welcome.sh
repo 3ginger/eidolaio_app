@@ -14,7 +14,7 @@ trap cleanup EXIT
 xcrun simctl bootstatus "$device" -b
 destination="platform=iOS Simulator,id=$device"
 xcrun simctl location "$device" set 51.4319,-0.1031
-xcrun simctl addmedia "$device" ../client/e2e/fixtures/test-image.jpg
+xcrun simctl addmedia "$device" UITests/Fixtures/test-image.jpg
 xcodebuild -project Eidola.xcodeproj -scheme Eidola -configuration Release -jobs 2 \
   -destination "$destination" -derivedDataPath "$work/DerivedData" \
   -packageCachePath "$RUNNER_TOOL_CACHE/eidola-packages" -clonedSourcePackagesDirPath "$work/packages" \

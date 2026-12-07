@@ -132,3 +132,19 @@ struct Page<Item: Decodable>: Decodable {
         items = try fields.decode([Item].self, forKey: key)
     }
 }
+
+/// Public share links and the landing page’s explicit Open in Eidola action.
+func sharedDiscoveryID(_ url: URL) -> Int? {
+    let components = url.pathComponents.filter { $0 != "/" }
+    let id: String
+    switch (url.scheme?.lowercased(), url.host?.lowercased()) {
+    case ("https", "eidola.io") where components.count == 2 && components.first == "post":
+        id = components[1]
+    case ("io.eidola.app", "post") where components.count == 1:
+        id = components[0]
+    default:
+        return nil
+    }
+    guard id.allSatisfy({ $0.isASCII && $0.isNumber }), let value = Int(id), value > 0 else { return nil }
+    return value
+}

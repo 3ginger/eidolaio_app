@@ -30,12 +30,13 @@ struct EidolaApp: App {
 
 struct SessionView: View {
     @Environment(Clerk.self) private var clerk
+    @State private var sharedPost: Int?
     @State private var signingIn = false
     @State private var error: String?
     var body: some View {
         Group {
             if clerk.isAuthFlowComplete, let session = clerk.session {
-                Home().id(session.id)
+                Home(sharedPost: $sharedPost).id(session.id)
             } else {
                 WelcomeScreen { signingIn = true }
             }
@@ -47,6 +48,10 @@ struct SessionView: View {
             if empty == false { signingIn = true }
         }
         .onOpenURL { url in
+            if let id = sharedDiscoveryID(url) {
+                sharedPost = id
+                return
+            }
             guard !signingIn else { return } // AuthView handles callbacks while presented.
             Task { do { try await clerk.handle(url) } catch { self.error = "Couldn’t complete sign-in. Please try again." } }
         }
@@ -118,6 +123,12 @@ private struct BrandSignature: View {
 
 struct Home: View {
     var feedPath = "feed"
+    @Binding var sharedPost: Int?
+
+    init(feedPath: String = "feed", sharedPost: Binding<Int?> = .constant(nil)) {
+        self.feedPath = feedPath
+        _sharedPost = sharedPost
+    }
     @State private var selected = 0
     @State private var visited: Set<Int> = [0]
     @State private var compose = false
@@ -157,6 +168,13 @@ struct Home: View {
                     revision += 1
                 }
             }
+        }
+        .onChange(of: sharedPost, initial: true) { _, id in
+            guard let id else { return }
+            compose = false
+            selected = 0
+            path = [id]
+            sharedPost = nil
         }
         .task(id: phase) {
             guard phase == .active else { return }

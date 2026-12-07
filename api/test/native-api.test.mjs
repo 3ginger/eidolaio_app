@@ -54,6 +54,12 @@ test('iPhone requests round-trip through Clerk middleware, HTTP and PostGIS', as
   }
   const post = (path, actor, body, status = 200) => request(path, actor, { method: 'POST', body, status })
 
+  for (const origin of ['https://eidola.io', 'https://unrelated.invalid']) {
+    const health = await fetch('http://127.0.0.1:' + server.address().port + '/api/health', {
+      headers: { Origin: origin }
+    })
+    assert.equal(health.headers.get('access-control-allow-origin'), origin === 'https://eidola.io' ? origin : null)
+  }
   await request('user/me', null, { status: 401 })
   const profiles = await Promise.all(Array.from({ length: 4 }, () => request('user/me', author)))
   assert.ok(profiles.every(profile => profile.id === profiles[0].id))

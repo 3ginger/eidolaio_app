@@ -4,6 +4,12 @@ import Foundation
 @main
 enum Contracts {
     static func main() throws {
+        for link in ["https://eidola.io/post/73", "io.eidola.app://post/73"] {
+            precondition(sharedDiscoveryID(URL(string: link)!) == 73)
+        }
+        for link in ["https://eidola.io/sso-callback", "https://other.invalid/post/73", "https://eidola.io/post/0", "https://eidola.io/post/73/other"] {
+            precondition(sharedDiscoveryID(URL(string: link)!) == nil)
+        }
         let decoder = JSONDecoder()
         let historical = Data(#"""
           {"posts":[{"id":3,"imageUrl":"https://example.org/photo.jpg",

@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Return to Eidola</title>
+<body><p>Return to Eidola to finish signing in.</p><a id="open" href="eidola://sso-callback">Open Eidola</a>
+<script>
+const params = new URLSearchParams(location.search);
+params.delete('native');
+const url = 'eidola://sso-callback' + (params.size ? '?' + params : '');
+document.querySelector('#open').href = url;
+location.replace(url);
+</script></body></html>
