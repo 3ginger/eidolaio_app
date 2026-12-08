@@ -21,14 +21,47 @@ img,canvas { display: block; width: 100%; height: auto; }
 canvas { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .traced canvas { opacity: 1; }
 figcaption { margin-top: 9px; color: #414a48; }
-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: baseline; border-top: 1px solid var(--ink); padding: 28px 0 42px; }
 h2 { font-size: clamp(1.6rem,3vw,3rem); letter-spacing: -.055em; line-height: 1.1; }
-footer p { margin: 0; max-width: 34em; }
 @media (max-width:740px) {
   header { padding: 15px 0; }
   .hero { grid-template-columns: 1fr; gap: 26px; padding: 32px 0; }
   h1 { font-size: clamp(3.5rem,12vw,5.5rem); }
   h1 br { display: none; }
   .intro p { margin: 16px 0; }
-  footer { grid-template-columns: 1fr; gap: 12px; }
+}
+
+.picture img, .night-art > img { image-rendering: pixelated; }
+.field-study {
+  display: grid;
+  grid-template-columns: minmax(0,.73fr) minmax(0,1.27fr);
+  align-items: center;
+  gap: clamp(26px,5vw,90px);
+  padding: clamp(44px,6vw,96px) 0;
+  border-top: 1px solid var(--ink);
+}
+.study-text p, .night-copy p { max-width: 29ch; margin: 18px 0 0; }
+.pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: clamp(10px,1.3vw,24px); }
+.tracing-photo, .night-art { position: relative; }
+.tracing-photo .ink { position: absolute; inset: 0; }
+.night {
+  display: grid;
+  isolation: isolate;
+  margin-inline: calc(0px - clamp(22px,4vw,76px));
+  background: #090923;
+  color: #fff3d6;
+}
+.night-frame, .night-copy { grid-area: 1 / 1; }
+.night-frame { align-self: end; overflow: hidden; }
+.night-art { width: min(100%,1200px); margin-left: auto; }
+.night-copy { position: relative; align-self: center; justify-self: start; margin: 40px clamp(22px,4vw,76px); max-width: 33%; }
+.night h2 { font-size: clamp(2.8rem,5.3vw,6rem); line-height: .94; }
+.night button { margin-top: 22px; color: #12142b; background: #ffe697; }
+.night button:hover { background: #fff3d6; }
+.night button:focus-visible { outline-color: #fff; }
+@media (max-width: 740px) {
+  .field-study { grid-template-columns: 1fr; }
+  .study-text p, .night-copy p { max-width: 38ch; }
+  .night-copy, .night-frame { grid-area: auto; }
+  .night-copy { grid-row: 1; max-width: none; margin: 32px 22px 0; }
+  .night-art { width: 150%; margin-left: -50%; }
 }
